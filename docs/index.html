@@ -217,7 +217,7 @@ main{min-width:0}
     <section class="panel">
       <h2>Status koneksi</h2>
       <p class="setupnote" style="margin:6px 0 0"><span class="statusdot ok"></span><span>Siap — klik <b>Tambah akun</b> untuk login.</span></p>
-      <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub, dan token hanya hidup di sesi tab ini — tutup tab, sesi selesai.</p>
+      <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub, dan token hanya hidup di sesi tab ini — refresh halaman tetap terhubung, tutup tab sesi selesai.</p>
     </section>
   </aside>
 
@@ -242,7 +242,7 @@ main{min-width:0}
     <h2 id="setupTitle">Pengaturan DriveHub</h2>
     <p>DriveHub sudah siap dipakai — tidak ada yang perlu diisi. Klik <b>Tambah akun</b>, lalu login lewat jendela resmi Google dan izinkan akses Drive. Ulangi untuk akun Google berikutnya.</p>
     <p>Karena aplikasi masih berstatus <b>Testing</b> di Google, akun yang boleh login adalah akun yang sudah ditambahkan sebagai <b>test user</b>. Kalau login ditolak Google, akun tersebut perlu ditambahkan dulu sebagai test user.</p>
-    <p>Kata sandi tidak pernah lewat DriveHub, dan token login hanya hidup di sesi tab ini — tutup tab, sesi selesai dan perlu login lagi.</p>
+    <p>Kata sandi tidak pernah lewat DriveHub, dan token login hanya hidup di sesi tab ini — refresh halaman tetap terhubung, tetapi tutup tab berarti sesi selesai dan perlu login lagi. Token Google sendiri kedaluwarsa sekitar 1 jam; kalau itu terjadi, klik akunnya untuk masuk lagi.</p>
     <div class="mrow">
       <button class="btn" data-close="setupScrim">Tutup</button>
       <button class="btn primary" id="setupAdd">+ Hubungkan akun Google</button>
@@ -260,7 +260,11 @@ main{min-width:0}
 
 <script>
 "use strict";
-/* ================= state (in-memory only) ================= */
+/* ================= state =================
+   Sesi (akun + token akses Google) disimpan di sessionStorage tab ini saja,
+   supaya refresh halaman tidak memutus login. Tutup tab = sesi hilang.
+   Token Google kedaluwarsa ~1 jam; sesudah itu akun ditandai kedaluwarsa
+   dan cukup diklik untuk masuk lagi. */
 var S = {
   accounts: [],          // {email,name,picture,token,usage,limit,expired,color}
   view: "all",           // "all" or account email
@@ -284,6 +288,39 @@ function fmtDate(iso){ if(!iso)return "—"; var d=new Date(iso);
          d.toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}); }
 function acct(email){ for(var i=0;i<S.accounts.length;i++) if(S.accounts[i].email===email) return S.accounts[i]; return null; }
 function activeAcct(){ return S.view==="all"?null:acct(S.view); }
+
+/* ================= session (per-tab, survives refresh) ================= */
+var SESSION_KEY="drivehub.session.v1";
+function saveSession(){
+  try{
+    if(!S.accounts.length){ sessionStorage.removeItem(SESSION_KEY); return; }
+    sessionStorage.setItem(SESSION_KEY,JSON.stringify({
+      view:S.view,
+      accounts:S.accounts.map(function(a){ return {
+        email:a.email,name:a.name,picture:a.picture,token:a.token,
+        usage:a.usage,limit:a.limit,color:a.color,expiresAt:a.expiresAt||0
+      };})
+    }));
+  }catch(e){ /* storage tidak tersedia: sesi tetap jalan di memori */ }
+}
+function restoreSession(){
+  var raw=null;
+  try{ raw=sessionStorage.getItem(SESSION_KEY); }catch(e){}
+  if(!raw) return false;
+  try{
+    var data=JSON.parse(raw);
+    if(!data||!Array.isArray(data.accounts)) return false;
+    S.accounts=data.accounts.filter(function(a){ return a&&a.email&&a.token; }).map(function(a){
+      return {email:a.email,name:a.name||a.email,picture:a.picture||"",token:a.token,
+              usage:a.usage||0,limit:a.limit||null,color:a.color||COLORS[0],
+              expiresAt:a.expiresAt||0,
+              expired:!!(a.expiresAt&&Date.now()>=a.expiresAt)};
+    });
+    if(!S.accounts.length) return false;
+    S.view=(data.view==="all"&&S.accounts.length>1)||acct(data.view)?data.view:S.accounts[0].email;
+    return true;
+  }catch(e){ return false; }
+}
 
 /* ================= file kinds ================= */
 function kindOf(f){
@@ -314,7 +351,7 @@ var EXPORTS={
 function api(a,path,opts){
   opts=opts||{}; opts.headers=Object.assign({Authorization:"Bearer "+a.token},opts.headers||{});
   return fetch("https://www.googleapis.com"+path,opts).then(function(r){
-    if(r.status===401){ a.expired=true; renderAccounts(); throw new Error("Sesi "+a.email+" kedaluwarsa. Klik akunnya untuk masuk lagi."); }
+    if(r.status===401){ a.expired=true; saveSession(); renderAccounts(); throw new Error("Sesi "+a.email+" kedaluwarsa. Klik akunnya untuk masuk lagi."); }
     if(!r.ok) return r.text().then(function(t){ throw new Error("Google menolak permintaan ("+r.status+"). "+t.slice(0,140)); });
     return opts.raw?r:r.json();
   });
@@ -333,6 +370,7 @@ function refreshQuota(a){
     a.name=d.user.displayName||a.email; a.picture=d.user.photoLink||"";
     a.usage=+(d.storageQuota&&d.storageQuota.usage||0);
     a.limit=d.storageQuota&&d.storageQuota.limit?+d.storageQuota.limit:null;
+    saveSession();
   });
 }
 
@@ -348,15 +386,17 @@ function connectAccount(hintEmail){
     callback:function(resp){
       if(resp.error){ toast("Login dibatalkan atau ditolak Google ("+resp.error+")."); return; }
       var a={email:hintEmail||"",name:"",picture:"",token:resp.access_token,usage:0,limit:null,expired:false,
+             expiresAt:Date.now()+((+resp.expires_in||3600)*1000),
              color:COLORS[S.accounts.length%COLORS.length]};
       api(a,"/drive/v3/about?fields=user(displayName,emailAddress,photoLink),storageQuota(usage,limit)").then(function(d){
         a.email=d.user.emailAddress; a.name=d.user.displayName||a.email; a.picture=d.user.photoLink||"";
         a.usage=+(d.storageQuota&&d.storageQuota.usage||0);
         a.limit=d.storageQuota&&d.storageQuota.limit?+d.storageQuota.limit:null;
         var old=acct(a.email);
-        if(old){ old.token=a.token; old.expired=false; old.name=a.name; old.picture=a.picture; old.usage=a.usage; old.limit=a.limit; }
+        if(old){ old.token=a.token; old.expired=false; old.expiresAt=a.expiresAt; old.name=a.name; old.picture=a.picture; old.usage=a.usage; old.limit=a.limit; }
         else S.accounts.push(a);
         S.view=a.email; S.folderStack=[]; S.query=""; $("q").value="";
+        saveSession();
         toast("Akun "+a.email+" terhubung.");
         renderAll(); loadFiles();
       }).catch(function(e){ toast(e.message); });
@@ -370,6 +410,10 @@ function connectAccount(hintEmail){
 function currentFolderId(){ return S.folderStack.length?S.folderStack[S.folderStack.length-1].id:"root"; }
 function loadFiles(){
   if(!S.accounts.length){ S.files=[]; renderContent(); return; }
+  var anyLive=S.accounts.some(function(a){return !a.expired;});
+  if(!anyLive||(activeAcct()&&activeAcct().expired&&!(S.query&&S.scope==="all"))){
+    S.files=[]; S.loading=false; renderContent(); return;
+  }
   S.loading=true; renderContent();
   var jobs=[];
   if(S.query){
@@ -419,7 +463,7 @@ function renderAccounts(){
     b.onclick=function(){
       var v=b.getAttribute("data-view");
       if(v!=="all"){ var a=acct(v); if(a&&a.expired){ connectAccount(v); return; } }
-      S.view=v; S.folderStack=[]; S.selected=null; closeDrawer(); renderAll(); loadFiles();
+      S.view=v; S.folderStack=[]; S.selected=null; closeDrawer(); saveSession(); renderAll(); loadFiles();
     };
   });
   var tp=$("totalPanel");
@@ -497,6 +541,15 @@ function renderContent(){
   var box=$("content");
   if(!S.accounts.length){ box.innerHTML=welcomeHTML(); wireWelcome(); return; }
   if(S.loading){ box.innerHTML='<div class="empty"><div class="spin"></div><p>Memuat file dari Google Drive…</p></div>'; return; }
+  var expiredAcct=(activeAcct()&&activeAcct().expired)?activeAcct()
+    :(!S.accounts.some(function(a){return !a.expired;})?S.accounts[0]:null);
+  if(expiredAcct&&!(S.query&&S.scope==="all")){
+    box.innerHTML='<div class="empty"><h2>Sesi '+esc(expiredAcct.email)+' kedaluwarsa</h2>'+
+      '<p>Token Google berlaku sekitar 1 jam. Akunmu tetap tersimpan di tab ini — klik tombol di bawah (atau klik akunnya di panel kiri) untuk masuk lagi, tanpa perlu memilih akun dari awal.</p>'+
+      '<button class="btn primary" id="reconnectBtn">Masuk lagi sebagai '+esc(expiredAcct.email)+'</button></div>';
+    $("reconnectBtn").onclick=function(){ connectAccount(expiredAcct.email); };
+    return;
+  }
   var list=visibleFiles();
   if(!list.length){
     box.innerHTML='<div class="empty"><h2>'+(S.query?"Tidak ada hasil":"Folder ini kosong")+'</h2><p>'+
@@ -596,7 +649,7 @@ function closeDrawer(){ $("drawer").classList.remove("open"); }
 function disconnect(email){
   S.accounts=S.accounts.filter(function(a){return a.email!==email;});
   if(S.view===email){ S.view=S.accounts.length?S.accounts[0].email:"all"; S.folderStack=[]; }
-  S.selected=null; closeDrawer(); renderAll(); loadFiles();
+  S.selected=null; closeDrawer(); saveSession(); renderAll(); loadFiles();
   toast("Akun "+email+" diputuskan dari sesi ini.");
 }
 function downloadBlob(a,f){
@@ -627,7 +680,7 @@ function uploadTo(a,file,folderId,onProgress){
     xhr.setRequestHeader("Authorization","Bearer "+a.token);
     xhr.upload.onprogress=function(e){ if(e.lengthComputable&&onProgress)onProgress(e.loaded/e.total); };
     xhr.onload=function(){
-      if(xhr.status===401){a.expired=true;renderAccounts();reject(new Error("Sesi "+a.email+" kedaluwarsa."));}
+      if(xhr.status===401){a.expired=true;saveSession();renderAccounts();reject(new Error("Sesi "+a.email+" kedaluwarsa."));}
       else if(xhr.status>=200&&xhr.status<300)resolve(JSON.parse(xhr.responseText||"{}"));
       else reject(new Error("Unggahan ditolak Google ("+xhr.status+")."));
     };
@@ -788,7 +841,15 @@ document.addEventListener("drop",function(e){
     handleUploads(e.dataTransfer.files);
   }
 });
+/* Pulihkan sesi tab ini (mis. setelah refresh), lalu muat file lagi. */
+var restored=restoreSession();
 renderAll();
+if(restored){
+  S.accounts.filter(function(a){return !a.expired;}).forEach(function(a){
+    refreshQuota(a).then(renderAccounts).catch(function(){});
+  });
+  loadFiles();
+}
 </script>
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script></body>
 </html>
