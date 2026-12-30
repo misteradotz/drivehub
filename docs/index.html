@@ -219,7 +219,8 @@ main{min-width:0}
     <section class="panel">
       <h2>Status koneksi</h2>
       <p class="setupnote" style="margin:6px 0 0"><span class="statusdot ok"></span><span>Siap — klik <b>Tambah akun</b> untuk login.</span></p>
-      <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi tutup tab atau browser pun tetap terhubung saat dibuka lagi.</p>
+      <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi tutup tab atau browser pun tetap terhubung saat dibuka lagi. Token Google berlaku sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang.</p>
+      <p class="qtext" style="margin:8px 0 0">DriveHub versi 9</p>
     </section>
   </aside>
 
@@ -244,8 +245,9 @@ main{min-width:0}
     <h2 id="setupTitle">Pengaturan DriveHub</h2>
     <p>DriveHub sudah siap dipakai — tidak ada yang perlu diisi. Klik <b>Tambah akun</b>, lalu login lewat jendela resmi Google dan izinkan akses Drive. Ulangi untuk akun Google berikutnya.</p>
     <p>File dokumen, spreadsheet, presentasi, dan PDF punya dua pilihan buka di panel detail file (klik file-nya) dan di menu ⋯: <b>Buka di Wordly/Sheetly/Slidely/Pdfly</b> sesuai jenis file, atau <b>Buka di Google Drive</b>.</p>
+    <p>Kapasitas akun <b>belajar.id</b> ditampilkan <b>100 GB per akun</b>. Google melaporkan kuota bersama seluruh domain belajar.id (ribuan TB) lewat API-nya; angka domain itu bukan kapasitas akunmu, jadi DriveHub tidak menampilkannya sebagai kapasitas akun dan menghitung pemakaian dari file Drive akunmu sendiri.</p>
     <p>Karena aplikasi masih berstatus <b>Testing</b> di Google, akun yang boleh login adalah akun yang sudah ditambahkan sebagai <b>test user</b>. Kalau login ditolak Google, akun tersebut perlu ditambahkan dulu sebagai test user.</p>
-    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub akan mencoba memperbaruinya otomatis, dan kalau tidak bisa, cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai.</p>
+    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang (termasuk saat halaman dibuka lagi dan saat token ditolak Google), jadi biasanya kamu tidak perlu login ulang. Kalau Google tetap menolak pembaruan otomatis — misalnya akun Google sudah keluar dari Chrome — akunmu tetap tersimpan dan cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai. <span style="white-space:nowrap">(DriveHub versi 9)</span></p>
     <div class="mrow">
       <button class="btn" data-close="setupScrim">Tutup</button>
       <button class="btn primary" id="setupAdd">+ Hubungkan akun Google</button>
@@ -264,19 +266,21 @@ main{min-width:0}
 <script>
 "use strict";
 /* ================= state =================
-   Sesi (akun + token akses Google) disimpan di localStorage browser ini,
-   supaya refresh, tutup tab, dan tutup browser tidak memutus login.
-   Token Google kedaluwarsa ~1 jam; DriveHub mencoba memperbaruinya
-   diam-diam, dan kalau gagal akun tetap tersimpan untuk masuk lagi
-   sekali klik. "Putuskan akun" menghapusnya dari perangkat ini. */
+   Sesi (akun + token akses Google) disimpan di localStorage browser ini
+   dan dicadangkan ke IndexedDB, supaya refresh, tutup tab, dan tutup
+   browser tidak memutus login. Token Google kedaluwarsa ~1 jam; DriveHub
+   memperbaruinya diam-diam berulang kali (sebelum kedaluwarsa, saat
+   dibuka lagi, saat tab kembali aktif, dan saat token ditolak Google),
+   dan kalau tetap gagal akun tetap tersimpan untuk masuk lagi sekali
+   klik. "Putuskan akun" menghapusnya dari perangkat ini. */
 var S = {
-  accounts: [],          // {email,name,picture,token,usage,limit,expired,color}
+  accounts: [],          // {email,name,picture,token,usage,limit,pooled,driveOnly,expired,color}
   view: "all",           // "all" or account email
   folderStack: [],       // [{id,name}] within active account; [] = root
   files: [],             // current listing, each tagged .acctEmail
   query: "", scope: "active",
   filter: "all", sort: "name", layout: "list",
-  selected: null, loading: false
+  selected: null, loading: false, reconnecting: false, connectingInteractive: false
 };
 var GOOGLE_CLIENT_ID = "276126567588-bl44ghtr4tp1iml2ienuhfev4ls4seeo.apps.googleusercontent.com";
 var COLORS = ["#1a73e8","#188038","#d93025","#f9ab00","#8430ce","#e37400","#12a5af","#b06000"];
@@ -293,20 +297,117 @@ function fmtDate(iso){ if(!iso)return "—"; var d=new Date(iso);
 function acct(email){ for(var i=0;i<S.accounts.length;i++) if(S.accounts[i].email===email) return S.accounts[i]; return null; }
 function activeAcct(){ return S.view==="all"?null:acct(S.view); }
 
-/* ================= session (tersimpan di browser ini) ================= */
+/* ================= kuota penyimpanan =================
+   Untuk akun organisasi dengan kuota bersama (pooled storage) — termasuk
+   akun belajar.id — Google Drive API mengembalikan limit & usage MILIK
+   ORGANISASI/domain, bukan milik akun pribadi (ribuan TB). Angka itu
+   bukan kapasitas akun dan tidak boleh
+   ditampilkan sebagai kapasitas akun. Kapasitas pribadi akun belajar.id
+   adalah 100 GB per akun; pemakaian pribadinya diambil dari usageInDrive
+   (pemakaian file Drive akun itu sendiri). Kalau usageInDrive tidak ada
+   atau ikut berskala organisasi, pemakaian pribadi dianggap belum
+   diketahui (null) dan dimuat ulang saat tersambung — bukan ditebak. */
+var GB=1024*1024*1024, TB=1024*GB;
+var BELAJAR_LIMIT=100*GB;
+var ABOUT_PATH="/drive/v3/about?fields=user(displayName,emailAddress,photoLink),storageQuota(usage,limit,usageInDrive,usageInDriveTrash)";
+function isBelajarId(email){
+  var d=String(email||"").toLowerCase().split("@")[1]||"";
+  return d==="belajar.id"||d.slice(-11)===".belajar.id";
+}
+function applyStorageQuota(a,q){
+  q=q||{};
+  var usage=q.usage!=null?+q.usage:null;
+  var limit=q.limit!=null?+q.limit:null;
+  var drive=q.usageInDrive!=null?+q.usageInDrive:null;
+  var belajar=isBelajarId(a.email);
+  var pooled=!!(limit&&isFinite(limit)&&(belajar?limit>BELAJAR_LIMIT*1.5:limit>30*TB));
+  a.pooled=pooled; a.driveOnly=false;
+  if(pooled&&belajar){
+    a.limit=BELAJAR_LIMIT;
+    a.usage=(drive!=null&&isFinite(drive)&&drive>=0&&drive<=10*BELAJAR_LIMIT)?drive:null;
+    a.driveOnly=a.usage!=null;
+  }else if(pooled){
+    /* Kuota bersama organisasi lain: batas pribadi tidak dilaporkan
+       Google, jadi jangan mengarang angka — tampilkan pemakaian Drive
+       pribadi saja dan tandai sebagai kuota bersama. */
+    a.limit=null;
+    a.usage=(drive!=null&&isFinite(drive)&&drive>=0&&drive<=30*TB)?drive:null;
+    a.driveOnly=a.usage!=null;
+  }else{
+    a.usage=(usage!=null&&isFinite(usage))?usage:0;
+    a.limit=(limit&&isFinite(limit))?limit:null;
+  }
+  return a;
+}
+function migrateSavedQuota(a){
+  /* Sesi lama menyimpan kuota bersama domain sebagai kuota akun
+     (ribuan TB). Perbaiki saat dipulihkan, tanpa perlu
+     login ulang: batas belajar.id kembali 100 GB dan pemakaian lama
+     (milik domain) dibuang untuk dimuat ulang dari usageInDrive. */
+  if(a.pooled)return a;
+  if(a.limit&&(isBelajarId(a.email)?a.limit>BELAJAR_LIMIT*1.5:a.limit>30*TB))
+    return applyStorageQuota(a,{usage:a.usage,limit:a.limit});
+  return a;
+}
+
+/* ================= session (tersimpan di browser ini) =================
+   Sesi disimpan di localStorage DAN dicadangkan ke IndexedDB, supaya
+   sambungan tidak hilang hanya karena salah satu penyimpanan dibersihkan
+   browser. Keduanya hanya ada di perangkat ini; "Putuskan akun"
+   menghapus keduanya. */
 var SESSION_KEY="drivehub.session.v1";
-function saveSession(){
+function sessionDB(cb){
+  if(!window.indexedDB){ cb(null); return; }
   try{
-    if(!S.accounts.length){ localStorage.removeItem(SESSION_KEY); }
-    else localStorage.setItem(SESSION_KEY,JSON.stringify({
-      view:S.view,
-      accounts:S.accounts.map(function(a){ return {
-        email:a.email,name:a.name,picture:a.picture,token:a.token,
-        usage:a.usage,limit:a.limit,color:a.color,expiresAt:a.expiresAt||0
-      };})
-    }));
+    var req=indexedDB.open("drivehub-session",1);
+    req.onupgradeneeded=function(){ req.result.createObjectStore("kv"); };
+    req.onsuccess=function(){ cb(req.result); };
+    req.onerror=function(){ cb(null); };
+  }catch(e){ cb(null); }
+}
+function idbSaveSession(json){
+  sessionDB(function(db){
+    if(!db)return;
+    try{
+      var tx=db.transaction("kv","readwrite"), store=tx.objectStore("kv");
+      if(json)store.put(json,"session"); else store.delete("session");
+      tx.oncomplete=function(){ db.close(); };
+      tx.onerror=function(){ db.close(); };
+    }catch(e){ db.close(); }
+  });
+}
+function persistStorage(){
+  /* Minta browser tidak membuang data DriveHub saat ruang penyimpanan sempit. */
+  try{ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){}); }catch(e){}
+}
+function saveSession(){
+  var json=null;
+  if(S.accounts.length) json=JSON.stringify({
+    view:S.view,
+    accounts:S.accounts.map(function(a){ return {
+      email:a.email,name:a.name,picture:a.picture,token:a.token,
+      usage:a.usage,limit:a.limit,pooled:!!a.pooled,driveOnly:!!a.driveOnly,color:a.color,expiresAt:a.expiresAt||0
+    };})
+  });
+  try{
+    if(json)localStorage.setItem(SESSION_KEY,json);
+    else localStorage.removeItem(SESSION_KEY);
     try{ sessionStorage.removeItem(SESSION_KEY); }catch(e2){}
-  }catch(e){ /* storage tidak tersedia: sesi tetap jalan di memori */ }
+  }catch(e){ /* localStorage tidak tersedia: cadangan IndexedDB tetap ditulis */ }
+  idbSaveSession(json);
+}
+function applySessionData(data){
+  if(!data||!Array.isArray(data.accounts)) return false;
+  S.accounts=data.accounts.filter(function(a){ return a&&a.email&&a.token; }).map(function(a){
+    return migrateSavedQuota({email:a.email,name:a.name||a.email,picture:a.picture||"",token:a.token,
+            usage:a.usage==null?null:+a.usage,limit:a.limit?+a.limit:null,
+            pooled:!!a.pooled,driveOnly:!!a.driveOnly,color:a.color||COLORS[0],
+            expiresAt:a.expiresAt||0,
+            expired:!!(a.expiresAt&&Date.now()>=a.expiresAt)});
+  });
+  if(!S.accounts.length) return false;
+  S.view=(data.view==="all"&&S.accounts.length>1)||acct(data.view)?data.view:S.accounts[0].email;
+  return true;
 }
 function restoreSession(){
   var raw=null;
@@ -315,19 +416,22 @@ function restoreSession(){
     try{ raw=sessionStorage.getItem(SESSION_KEY); }catch(e){}
   }
   if(!raw) return false;
-  try{
-    var data=JSON.parse(raw);
-    if(!data||!Array.isArray(data.accounts)) return false;
-    S.accounts=data.accounts.filter(function(a){ return a&&a.email&&a.token; }).map(function(a){
-      return {email:a.email,name:a.name||a.email,picture:a.picture||"",token:a.token,
-              usage:a.usage||0,limit:a.limit||null,color:a.color||COLORS[0],
-              expiresAt:a.expiresAt||0,
-              expired:!!(a.expiresAt&&Date.now()>=a.expiresAt)};
-    });
-    if(!S.accounts.length) return false;
-    S.view=(data.view==="all"&&S.accounts.length>1)||acct(data.view)?data.view:S.accounts[0].email;
-    return true;
-  }catch(e){ return false; }
+  try{ return applySessionData(JSON.parse(raw)); }catch(e){ return false; }
+}
+function restoreSessionIDB(cb){
+  sessionDB(function(db){
+    if(!db){ cb(false); return; }
+    try{
+      var req=db.transaction("kv","readonly").objectStore("kv").get("session");
+      req.onsuccess=function(){
+        db.close();
+        if(S.accounts.length){ cb(false); return; } /* sudah login manual duluan */
+        try{ cb(!!req.result&&applySessionData(JSON.parse(req.result))); }
+        catch(e){ cb(false); }
+      };
+      req.onerror=function(){ db.close(); cb(false); };
+    }catch(e){ db.close(); cb(false); }
+  });
 }
 
 /* ================= file kinds ================= */
@@ -386,10 +490,30 @@ function appForFile(f){
 }
 
 /* ================= Drive API ================= */
+var lastRecover={};
 function api(a,path,opts){
   opts=opts||{}; opts.headers=Object.assign({Authorization:"Bearer "+a.token},opts.headers||{});
   return fetch("https://www.googleapis.com"+path,opts).then(function(r){
-    if(r.status===401){ a.expired=true; saveSession(); renderAccounts(); throw new Error("Sesi "+a.email+" kedaluwarsa. Klik akunnya untuk masuk lagi."); }
+    if(r.status===401){
+      /* Token ditolak Google (kedaluwarsa/dicabut): coba sambung ulang
+         diam-diam dulu, lalu ulangi permintaan ini sekali. Akun baru
+         ditandai kedaluwarsa kalau penyambungan ulang juga gagal.
+         Pemulihan dibatasi sekali per 20 detik per akun agar tidak berputar. */
+      var now=Date.now();
+      if(!opts.noRecover&&!opts._retried&&now-(lastRecover[a.email]||0)>20000){
+        lastRecover[a.email]=now;
+        return silentRefresh(a.email).then(function(ok){
+          if(ok&&!a.expired){
+            opts._retried=true; delete opts.headers.Authorization;
+            return api(a,path,opts);
+          }
+          a.expired=true; saveSession(); renderAccounts(); renderContent();
+          throw new Error("Sesi "+a.email+" kedaluwarsa. Klik akunnya untuk masuk lagi.");
+        });
+      }
+      a.expired=true; saveSession(); renderAccounts();
+      throw new Error("Sesi "+a.email+" kedaluwarsa. Klik akunnya untuk masuk lagi.");
+    }
     if(!r.ok) return r.text().then(function(t){ throw new Error("Google menolak permintaan ("+r.status+"). "+t.slice(0,140)); });
     return opts.raw?r:r.json();
   });
@@ -404,10 +528,9 @@ function listFiles(a,q,order){
   });
 }
 function refreshQuota(a){
-  return api(a,"/drive/v3/about?fields=user(displayName,emailAddress,photoLink),storageQuota(usage,limit)").then(function(d){
+  return api(a,ABOUT_PATH).then(function(d){
     a.name=d.user.displayName||a.email; a.picture=d.user.photoLink||"";
-    a.usage=+(d.storageQuota&&d.storageQuota.usage||0);
-    a.limit=d.storageQuota&&d.storageQuota.limit?+d.storageQuota.limit:null;
+    applyStorageQuota(a,d.storageQuota);
     saveSession();
   });
 }
@@ -420,29 +543,31 @@ function connectAccount(hintEmail,opts){
     if(!silent)toast("Pustaka login Google belum termuat. Periksa koneksi internet, lalu coba lagi.");
     done(false); return;
   }
+  if(!silent)S.connectingInteractive=true;
   var client=google.accounts.oauth2.initTokenClient({
     client_id:GOOGLE_CLIENT_ID, scope:SCOPES,
     hint:hintEmail||undefined,
     callback:function(resp){
+      if(!silent)S.connectingInteractive=false;
       if(resp.error){ if(!silent)toast("Login dibatalkan atau ditolak Google ("+resp.error+")."); done(false); return; }
-      var a={email:hintEmail||"",name:"",picture:"",token:resp.access_token,usage:0,limit:null,expired:false,
+      var a={email:hintEmail||"",name:"",picture:"",token:resp.access_token,usage:null,limit:null,pooled:false,driveOnly:false,expired:false,
              expiresAt:Date.now()+((+resp.expires_in||3600)*1000),
              color:COLORS[S.accounts.length%COLORS.length]};
-      api(a,"/drive/v3/about?fields=user(displayName,emailAddress,photoLink),storageQuota(usage,limit)").then(function(d){
+      api(a,ABOUT_PATH,{noRecover:true}).then(function(d){
         a.email=d.user.emailAddress; a.name=d.user.displayName||a.email; a.picture=d.user.photoLink||"";
-        a.usage=+(d.storageQuota&&d.storageQuota.usage||0);
-        a.limit=d.storageQuota&&d.storageQuota.limit?+d.storageQuota.limit:null;
+        applyStorageQuota(a,d.storageQuota);
         var old=acct(a.email);
-        if(old){ old.token=a.token; old.expired=false; old.expiresAt=a.expiresAt; old.name=a.name; old.picture=a.picture; old.usage=a.usage; old.limit=a.limit; }
+        if(old){ old.token=a.token; old.expired=false; old.expiresAt=a.expiresAt; old.name=a.name; old.picture=a.picture; old.usage=a.usage; old.limit=a.limit; old.pooled=a.pooled; old.driveOnly=a.driveOnly; }
         else S.accounts.push(a);
         if(!silent){ S.view=a.email; S.folderStack=[]; S.query=""; $("q").value=""; }
-        saveSession(); scheduleTokenRefresh();
+        saveSession(); persistStorage(); scheduleTokenRefresh();
         if(!silent)toast("Akun "+a.email+" terhubung.");
         renderAll(); loadFiles(); done(true);
       }).catch(function(e){ if(!silent)toast(e.message); done(false); });
     },
     error_callback:function(e){
-      if(!silent)toast("Jendela login Google tertutup atau diblokir browser. Izinkan pop-up untuk halaman ini, lalu coba lagi.");
+      if(!silent){ S.connectingInteractive=false;
+        toast("Jendela login Google tertutup atau diblokir browser. Izinkan pop-up untuk halaman ini, lalu coba lagi."); }
       done(false);
     }
   });
@@ -452,32 +577,88 @@ function connectAccount(hintEmail,opts){
   client.requestAccessToken({prompt:silent?"none":(hintEmail?"":"select_account")});
 }
 /* Perbarui token diam-diam sebelum kedaluwarsa selama halaman terbuka,
-   dan saat halaman dibuka lagi sesudah ditutup. */
+   saat halaman dibuka lagi sesudah ditutup, dan saat tab kembali aktif.
+   Percobaan diam-diam bisa gagal sesaat (pustaka Google/FedCM belum siap),
+   jadi dicoba sampai 3 kali, dan kegagalan tidak langsung memutus akun
+   selama token lamanya masih berlaku — dijadwalkan percobaan berikutnya. */
+function waitForGoogle(cb,onFail,tries){
+  if(window.google&&google.accounts&&google.accounts.oauth2){ cb(); return; }
+  if((tries||0)>=150){ if(onFail)onFail(); return; }
+  setTimeout(function(){ waitForGoogle(cb,onFail,(tries||0)+1); },200);
+}
+var silentInFlight={};
+function silentRefresh(email){
+  if(silentInFlight[email])return silentInFlight[email];
+  var p=new Promise(function(resolve){
+    waitForGoogle(function(){
+      var tries=0;
+      (function attempt(){
+        tries++;
+        connectAccount(email,{silent:true,onDone:function(ok){
+          if(ok||tries>=3)resolve(ok);
+          else setTimeout(attempt,tries*1500);
+        }});
+      })();
+    },function(){ resolve(false); });
+  });
+  silentInFlight[email]=p;
+  p.then(function(){ delete silentInFlight[email]; });
+  return p;
+}
 var refreshTimer=null;
 function scheduleTokenRefresh(){
   clearTimeout(refreshTimer);
-  var next=Infinity;
-  S.accounts.forEach(function(a){ if(a.expiresAt&&a.expiresAt>Date.now())next=Math.min(next,a.expiresAt); });
-  if(!isFinite(next))return;
-  var wait=Math.max(5000,next-Date.now()-60000);
-  refreshTimer=setTimeout(function(){
-    var due=S.accounts.filter(function(a){ return !a.expiresAt||Date.now()>=a.expiresAt-60000; });
-    refreshExpired(due);
-  },wait);
+  if(!S.accounts.length)return;
+  var now=Date.now(), next=Infinity, hasExpired=false;
+  S.accounts.forEach(function(a){
+    if(a.expired||(a.expiresAt&&a.expiresAt<=now))hasExpired=true;
+    else if(a.expiresAt)next=Math.min(next,a.expiresAt);
+  });
+  if(isFinite(next)){
+    /* Mulai perbarui 5 menit sebelum kedaluwarsa; kalau sudah masuk
+       jendela itu (atau percobaan sebelumnya gagal), coba lagi tiap menit. */
+    var wait=Math.max(60000,next-now-300000);
+    if(hasExpired)wait=Math.min(wait,300000);
+    refreshTimer=setTimeout(function(){
+      refreshExpired(S.accounts.filter(function(a){
+        return a.expired||(a.expiresAt&&Date.now()>=a.expiresAt-300000);
+      }),true);
+    },wait);
+  }else if(hasExpired){
+    /* Token sudah mati dan pembaruan otomatis gagal: coba lagi berkala
+       di latar belakang, siapa tahu akun Google kembali login di Chrome. */
+    refreshTimer=setTimeout(function(){
+      refreshExpired(S.accounts.filter(function(a){ return a.expired; }),true);
+    },300000);
+  }
 }
-function refreshExpired(list){
+/* soft=true: kegagalan tidak mengubah status akun (token lama mungkin
+   masih berlaku, mis. sesi migrasi yang waktu kedaluwarsanya tidak tercatat). */
+function refreshExpired(list,soft){
   list=(list||[]).filter(function(a){ return acct(a.email); });
-  if(!list.length){ scheduleTokenRefresh(); return; }
+  if(!list.length){ S.reconnecting=false; scheduleTokenRefresh(); return; }
+  if(!soft){ S.reconnecting=true; renderContent(); }
   var a=list[0];
-  connectAccount(a.email,{silent:true,onDone:function(ok){
-    if(!ok&&acct(a.email)){ a.expired=true; saveSession(); renderAccounts(); renderContent(); }
-    refreshExpired(list.slice(1));
-  }});
+  silentRefresh(a.email).then(function(ok){
+    if(!ok&&!soft&&acct(a.email)&&!(a.expiresAt&&Date.now()<a.expiresAt)){
+      a.expired=true; saveSession();
+    }
+    if(list.length===1)S.reconnecting=false;
+    renderAccounts(); renderContent();
+    refreshExpired(list.slice(1),soft);
+  });
 }
-function waitForGoogle(cb,tries){
-  if(window.google&&google.accounts&&google.accounts.oauth2){ cb(); return; }
-  if((tries||0)>=50)return;
-  setTimeout(function(){ waitForGoogle(cb,(tries||0)+1); },200);
+var lastFreshCheck=0;
+function checkSessionFreshness(){
+  if(!S.accounts.length||S.connectingInteractive)return;
+  var now=Date.now();
+  if(now-lastFreshCheck<60000)return;
+  var due=S.accounts.filter(function(a){
+    return a.expired||(a.expiresAt&&a.expiresAt-now<300000);
+  });
+  if(!due.length)return;
+  lastFreshCheck=now;
+  refreshExpired(due,due.every(function(a){ return !a.expired; }));
 }
 
 /* ================= loading ================= */
@@ -510,11 +691,18 @@ function loadFiles(){
 /* ================= rendering ================= */
 function quotaHTML(a){
   if(a.expired) return '<div class="qtext expired">Sesi kedaluwarsa — klik untuk masuk lagi</div>';
-  if(!a.limit) return '<div class="qtext">'+fmtSize(a.usage)+' terpakai</div>';
+  if(a.limit&&a.usage==null)
+    return '<div class="qtext">Kapasitas akun '+fmtSize(a.limit)+' · pemakaian dimuat ulang…</div>';
+  if(!a.limit){
+    if(a.usage==null) return '<div class="qtext">Kuota bersama organisasi — batas pribadi tidak dilaporkan Google</div>';
+    return '<div class="qtext">'+fmtSize(a.usage)+(a.driveOnly?' terpakai di Drive':' terpakai')+
+           (a.pooled?' · kuota bersama organisasi':'')+'</div>';
+  }
   var pct=Math.min(100,a.usage/a.limit*100);
   var cls=pct>92?"full":pct>75?"warn":"";
   return '<div class="qbar"><i class="'+cls+'" style="width:'+pct.toFixed(1)+'%"></i></div>'+
-         '<div class="qtext">'+fmtSize(a.usage)+' dari '+fmtSize(a.limit)+' · sisa '+fmtSize(a.limit-a.usage)+'</div>';
+         '<div class="qtext">'+fmtSize(a.usage)+(a.driveOnly?' terpakai di Drive':'')+' dari '+fmtSize(a.limit)+
+         ' · sisa '+fmtSize(Math.max(0,a.limit-a.usage))+'</div>';
 }
 function avatarHTML(a,size){
   if(a.picture) return '<span class="avatar" style="background:'+a.color+(size?';width:'+size+'px;height:'+size+'px':'')+'"><img src="'+esc(a.picture)+'" alt=""></span>';
@@ -543,12 +731,32 @@ function renderAccounts(){
   var tp=$("totalPanel");
   if(S.accounts.length){
     tp.hidden=false;
-    var used=0,limit=0,hasLimit=false;
-    S.accounts.forEach(function(a){ used+=a.usage||0; if(a.limit){limit+=a.limit;hasLimit=true;} });
-    $("totalNum").textContent=hasLimit?fmtSize(limit-used)+" bebas":fmtSize(used)+" terpakai";
-    $("totalBar").style.width=hasLimit?Math.min(100,used/limit*100)+"%":"0%";
-    $("totalText").textContent=hasLimit?fmtSize(used)+" terpakai dari total "+fmtSize(limit)+" di "+S.accounts.length+" akun"
-                                       :"Kuota total tidak dilaporkan Google untuk akun ini.";
+    var used=0,limit=0,hasLimit=false,unknownUsage=false,anyPooled=false;
+    S.accounts.forEach(function(a){
+      if(a.pooled)anyPooled=true;
+      if(a.usage==null)unknownUsage=true; else used+=a.usage;
+      if(a.limit){limit+=a.limit;hasLimit=true;}
+    });
+    var pooledNote=anyPooled?" Akun belajar.id dihitung 100 GB per akun; kuota bersama domain tidak dihitung.":"";
+    if(hasLimit&&!unknownUsage){
+      $("totalNum").textContent=fmtSize(Math.max(0,limit-used))+" bebas";
+      $("totalBar").style.width=Math.min(100,used/limit*100)+"%";
+      $("totalBar").className=used/limit>0.92?"full":used/limit>0.75?"warn":"";
+      $("totalText").textContent=fmtSize(used)+" terpakai dari total "+fmtSize(limit)+" di "+S.accounts.length+" akun."+pooledNote;
+    }else if(hasLimit){
+      $("totalNum").textContent=fmtSize(limit)+" total";
+      $("totalBar").style.width="0%"; $("totalBar").className="";
+      $("totalText").textContent="Kapasitas "+S.accounts.length+" akun · pemakaian pribadi sedang dimuat ulang."+pooledNote;
+    }else if(!unknownUsage){
+      $("totalNum").textContent=fmtSize(used)+" terpakai";
+      $("totalBar").style.width="0%"; $("totalBar").className="";
+      $("totalText").textContent=anyPooled?"Batas pribadi akun kuota bersama tidak dilaporkan Google."+pooledNote
+                                          :"Kuota total tidak dilaporkan Google untuk akun ini.";
+    }else{
+      $("totalNum").textContent="—";
+      $("totalBar").style.width="0%"; $("totalBar").className="";
+      $("totalText").textContent="Kuota bersama organisasi — batas pribadi tidak dilaporkan Google."+pooledNote;
+    }
   } else tp.hidden=true;
 }
 function renderCrumbs(){
@@ -617,6 +825,10 @@ function renderContent(){
   if(S.loading){ box.innerHTML='<div class="empty"><div class="spin"></div><p>Memuat file dari Google Drive…</p></div>'; return; }
   var expiredAcct=(activeAcct()&&activeAcct().expired)?activeAcct()
     :(!S.accounts.some(function(a){return !a.expired;})?S.accounts[0]:null);
+  if(expiredAcct&&S.reconnecting&&!(S.query&&S.scope==="all")){
+    box.innerHTML='<div class="empty"><div class="spin"></div><p>Menyambungkan lagi akun '+esc(expiredAcct.email)+'…</p></div>';
+    return;
+  }
   if(expiredAcct&&!(S.query&&S.scope==="all")){
     box.innerHTML='<div class="empty"><h2>Sesi '+esc(expiredAcct.email)+' kedaluwarsa</h2>'+
       '<p>Token Google berlaku sekitar 1 jam dan pembaruan otomatisnya tidak berhasil (biasanya karena akun Google sudah keluar dari browser). Akunmu tetap tersimpan di perangkat ini — klik tombol di bawah (atau klik akunnya di panel kiri) untuk masuk lagi, tanpa perlu memilih akun dari awal.</p>'+
@@ -860,7 +1072,8 @@ function uploadTo(a,file,folderId,onProgress){
     xhr.setRequestHeader("Authorization","Bearer "+a.token);
     xhr.upload.onprogress=function(e){ if(e.lengthComputable&&onProgress)onProgress(e.loaded/e.total); };
     xhr.onload=function(){
-      if(xhr.status===401){a.expired=true;saveSession();renderAccounts();reject(new Error("Sesi "+a.email+" kedaluwarsa."));}
+      if(xhr.status===401){a.expired=true;saveSession();renderAccounts();silentRefresh(a.email);
+        reject(new Error("Sesi "+a.email+" kedaluwarsa dan sedang disambung ulang otomatis. Coba unggah lagi sebentar lagi."));}
       else if(xhr.status>=200&&xhr.status<300)resolve(JSON.parse(xhr.responseText||"{}"));
       else reject(new Error("Unggahan ditolak Google ("+xhr.status+")."));
     };
@@ -890,7 +1103,7 @@ function pickCopyTarget(f){
   openGeneric('<h2>Salin ke akun lain</h2><p>“'+esc(f.name)+'” akan diunduh dari <b>'+esc(f.acctEmail)+
     '</b> lalu diunggah ke akun tujuan (folder utama). File Google (Dokumen/Spreadsheet/Presentasi) disalin sebagai file Office agar bisa dibuka di mana saja.</p>'+
     others.map(function(a){return '<button class="pickacct" data-target="'+esc(a.email)+'">'+avatarHTML(a,34)+
-      '<span><b>'+esc(a.name||a.email)+'</b><br><span style="color:var(--muted);font-size:12.5px">'+esc(a.email)+' · sisa '+(a.limit?fmtSize(a.limit-a.usage):"—")+'</span></span></button>';}).join("")+
+      '<span><b>'+esc(a.name||a.email)+'</b><br><span style="color:var(--muted);font-size:12.5px">'+esc(a.email)+' · '+(a.limit&&a.usage!=null?"sisa "+fmtSize(Math.max(0,a.limit-a.usage)):a.limit?"kapasitas "+fmtSize(a.limit):"kuota bersama")+'</span></span></button>';}).join("")+
     '<div class="mrow"><button class="btn" data-close="genScrim">Batal</button></div>');
   Array.prototype.forEach.call($("genModal").querySelectorAll("[data-target]"),function(b){
     b.onclick=function(){
@@ -1024,17 +1237,31 @@ document.addEventListener("drop",function(e){
   }
 });
 /* Pulihkan akun tersimpan (refresh / buka lagi setelah ditutup), muat file,
-   dan perbarui diam-diam token yang sudah kedaluwarsa. */
-var restored=restoreSession();
-renderAll();
-if(restored){
-  saveSession(); /* tulis ulang ke localStorage (migrasi sesi lama) */
+   dan perbarui diam-diam token yang sudah kedaluwarsa. Kalau localStorage
+   kosong (dibersihkan browser), ambil cadangan sesi dari IndexedDB. */
+function startWithSession(){
+  renderAll();
+  saveSession(); /* tulis ulang ke kedua penyimpanan (migrasi sesi lama) */
+  persistStorage();
   S.accounts.filter(function(a){return !a.expired;}).forEach(function(a){
     refreshQuota(a).then(renderAccounts).catch(function(){});
   });
   loadFiles(); scheduleTokenRefresh();
   var expired=S.accounts.filter(function(a){return a.expired;});
-  if(expired.length)waitForGoogle(function(){ refreshExpired(expired); });
+  if(expired.length)refreshExpired(expired);
+  /* Sesi migrasi lama tidak mencatat waktu kedaluwarsa tokennya, jadi token
+     bisa mati diam-diam. Perbarui di latar belakang; kalau gagal, token lama
+     tetap dicoba dan pemulihan otomatis di api() yang menangani penolakan. */
+  var unknown=S.accounts.filter(function(a){return !a.expired&&!a.expiresAt;});
+  if(unknown.length)refreshExpired(unknown,true);
+}
+document.addEventListener("visibilitychange",function(){ if(!document.hidden)checkSessionFreshness(); });
+window.addEventListener("focus",checkSessionFreshness);
+window.addEventListener("online",checkSessionFreshness);
+if(restoreSession())startWithSession();
+else{
+  renderAll();
+  restoreSessionIDB(function(ok){ if(ok)startWithSession(); });
 }
 </script>
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script></body>
