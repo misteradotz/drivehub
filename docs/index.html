@@ -216,7 +216,7 @@ main{min-width:0}
     </section>
     <section class="panel">
       <h2>Status koneksi</h2>
-      <p class="setupnote" style="margin:6px 0 0"><span class="statusdot" id="cidDot"></span><span id="cidText">Client ID belum diisi.</span></p>
+      <p class="setupnote" style="margin:6px 0 0"><span class="statusdot ok"></span><span>Siap — klik <b>Tambah akun</b> untuk login.</span></p>
       <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub, dan token hanya hidup di sesi tab ini — tutup tab, sesi selesai.</p>
     </section>
   </aside>
@@ -240,21 +240,12 @@ main{min-width:0}
 <div class="scrim" id="setupScrim" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
   <div class="modal">
     <h2 id="setupTitle">Pengaturan DriveHub</h2>
-    <p>DriveHub terhubung ke Google Drive lewat <b>OAuth resmi Google</b>. Agar Google mengizinkan login, DriveHub perlu <b>Client ID</b> milikmu sendiri dari Google Cloud Console. Sekali buat, dipakai terus. Ikuti pelan-pelan:</p>
-    <ol>
-      <li>Buka <b>console.cloud.google.com</b> di browser, login dengan akun Google mana pun, lalu buat proyek baru (klik nama proyek di kiri atas → <b>New Project</b> → beri nama <code>DriveHub</code> → <b>Create</b>).</li>
-      <li>Aktifkan Drive API: menu <b>APIs &amp; Services → Library</b>, cari <code>Google Drive API</code>, klik <b>Enable</b>.</li>
-      <li>Atur layar izin: <b>APIs &amp; Services → OAuth consent screen</b> → pilih <b>External</b> → isi nama aplikasi <code>DriveHub</code> dan emailmu → simpan sampai selesai. Di bagian <b>Test users</b>, tambahkan semua alamat Gmail yang akan kamu hubungkan.</li>
-      <li>Buat Client ID: <b>APIs &amp; Services → Credentials → Create Credentials → OAuth client ID</b> → Application type: <b>Web application</b>.</li>
-      <li>Di <b>Authorized JavaScript origins</b>, klik <b>Add URI</b> dan isi alamat asal (origin) tempat DriveHub dibuka — contoh formatnya <code>https://namamu.github.io</code> (tanpa garis miring dan tanpa nama halaman di belakangnya). Klik <b>Create</b>.</li>
-      <li>Salin <b>Client ID</b> yang muncul (berakhiran <code>.apps.googleusercontent.com</code>) dan tempel di bawah ini.</li>
-    </ol>
-    <label for="cidInput" style="font-weight:700;font-size:14px">Client ID</label>
-    <input class="field" id="cidInput" placeholder="1234567890-abc….apps.googleusercontent.com" autocomplete="off" spellcheck="false">
-    <p style="margin:4px 0 0;font-size:12.5px">Client ID dan token login hanya disimpan di memori sesi tab ini, tidak dikirim ke mana pun selain Google.</p>
+    <p>DriveHub sudah siap dipakai — tidak ada yang perlu diisi. Klik <b>Tambah akun</b>, lalu login lewat jendela resmi Google dan izinkan akses Drive. Ulangi untuk akun Google berikutnya.</p>
+    <p>Karena aplikasi masih berstatus <b>Testing</b> di Google, akun yang boleh login adalah akun yang sudah ditambahkan sebagai <b>test user</b>. Kalau login ditolak Google, akun tersebut perlu ditambahkan dulu sebagai test user.</p>
+    <p>Kata sandi tidak pernah lewat DriveHub, dan token login hanya hidup di sesi tab ini — tutup tab, sesi selesai dan perlu login lagi.</p>
     <div class="mrow">
       <button class="btn" data-close="setupScrim">Tutup</button>
-      <button class="btn primary" id="saveCid">Simpan &amp; hubungkan akun</button>
+      <button class="btn primary" id="setupAdd">+ Hubungkan akun Google</button>
     </div>
   </div>
 </div>
@@ -271,7 +262,6 @@ main{min-width:0}
 "use strict";
 /* ================= state (in-memory only) ================= */
 var S = {
-  clientId: "",
   accounts: [],          // {email,name,picture,token,usage,limit,expired,color}
   view: "all",           // "all" or account email
   folderStack: [],       // [{id,name}] within active account; [] = root
@@ -280,6 +270,7 @@ var S = {
   filter: "all", sort: "name", layout: "list",
   selected: null, loading: false
 };
+var GOOGLE_CLIENT_ID = "276126567588-bl44ghtr4tp1iml2ienuhfev4ls4seeo.apps.googleusercontent.com";
 var COLORS = ["#1a73e8","#188038","#d93025","#f9ab00","#8430ce","#e37400","#12a5af","#b06000"];
 var SCOPES = "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
 var $ = function(id){ return document.getElementById(id); };
@@ -346,19 +337,12 @@ function refreshQuota(a){
 }
 
 /* ================= OAuth ================= */
-function ensureClientId(){
-  if(S.clientId) return true;
-  openModal("setupScrim");
-  toast("Isi Client ID dulu, lalu hubungkan akun pertamamu.");
-  return false;
-}
 function connectAccount(hintEmail){
-  if(!ensureClientId()) return;
   if(!(window.google&&google.accounts&&google.accounts.oauth2)){
     toast("Pustaka login Google belum termuat. Periksa koneksi internet, lalu coba lagi."); return;
   }
   var client=google.accounts.oauth2.initTokenClient({
-    client_id:S.clientId, scope:SCOPES,
+    client_id:GOOGLE_CLIENT_ID, scope:SCOPES,
     hint:hintEmail||undefined,
     prompt:hintEmail?"":"select_account",
     callback:function(resp){
@@ -448,8 +432,6 @@ function renderAccounts(){
     $("totalText").textContent=hasLimit?fmtSize(used)+" terpakai dari total "+fmtSize(limit)+" di "+S.accounts.length+" akun"
                                        :"Kuota total tidak dilaporkan Google untuk akun ini.";
   } else tp.hidden=true;
-  $("cidDot").className="statusdot"+(S.clientId?" ok":"");
-  $("cidText").textContent=S.clientId?"Client ID terpasang untuk sesi ini.":"Client ID belum diisi.";
 }
 function renderCrumbs(){
   var c=$("crumbs"), html="";
@@ -558,7 +540,7 @@ function welcomeHTML(){
    '<p>Hubungkan dua, tiga, atau lebih akun Google sekaligus. Tiap akun tampil seperti drive terpisah lengkap dengan sisa kuotanya — cari file lintas akun, unduh, unggah, dan salin file antar akun tanpa keluar-masuk.</p>'+
    '<button class="btn primary" id="welcomeAdd" style="font-size:15px;padding:12px 22px">+ Hubungkan akun Google</button>'+
    '<div class="steps">'+
-     '<div class="step"><span class="n">1</span><b>Isi Client ID</b><span>Sekali saja, dari Google Cloud Console. Panduan langkah demi langkah ada di tombol Pengaturan.</span></div>'+
+     '<div class="step"><span class="n">1</span><b>Klik Tambah akun</b><span>Tidak ada yang perlu diisi atau diatur dulu — DriveHub langsung siap login.</span></div>'+
      '<div class="step"><span class="n">2</span><b>Login tiap akun</b><span>Jendela resmi Google terbuka; pilih akun dan izinkan. Ulangi untuk akun berikutnya.</span></div>'+
      '<div class="step"><span class="n">3</span><b>Kelola dari sini</b><span>Panel kiri untuk berpindah akun, pencarian bisa menembus semua akun sekaligus.</span></div>'+
    '</div></div>';
@@ -783,16 +765,8 @@ wireClose(document);
 /* ================= wiring ================= */
 $("addBtn").onclick=function(){ connectAccount(); };
 $("addBtn2").onclick=function(){ connectAccount(); };
-$("setupBtn").onclick=function(){ $("cidInput").value=S.clientId; openModal("setupScrim"); };
-$("saveCid").onclick=function(){
-  var v=$("cidInput").value.trim();
-  if(!/\.apps\.googleusercontent\.com$/.test(v)){
-    toast("Client ID harus berakhiran .apps.googleusercontent.com — periksa lagi salinannya."); return;
-  }
-  S.clientId=v; closeModal("setupScrim"); renderAccounts();
-  toast("Client ID terpasang. Sekarang hubungkan akun pertamamu.");
-  connectAccount();
-};
+$("setupBtn").onclick=function(){ openModal("setupScrim"); };
+$("setupAdd").onclick=function(){ closeModal("setupScrim"); connectAccount(); };
 $("uploadBtn").onclick=function(){ $("fileInput").click(); };
 $("fileInput").onchange=function(){ handleUploads(this.files); this.value=""; };
 $("newFolderBtn").onclick=newFolder;
@@ -816,5 +790,5 @@ document.addEventListener("drop",function(e){
 });
 renderAll();
 </script>
-<script>window.DRIVEHUB_CLIENT_ID="276126567588-bl44ghtr4tp1iml2ienuhfev4ls4seeo.apps.googleusercontent.com";localStorage.setItem("drivehub-client-id","276126567588-bl44ghtr4tp1iml2ienuhfev4ls4seeo.apps.googleusercontent.com")</script><script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script></body>
+<script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script></body>
 </html>
