@@ -243,6 +243,7 @@ main{min-width:0}
   <div class="modal">
     <h2 id="setupTitle">Pengaturan DriveHub</h2>
     <p>DriveHub sudah siap dipakai — tidak ada yang perlu diisi. Klik <b>Tambah akun</b>, lalu login lewat jendela resmi Google dan izinkan akses Drive. Ulangi untuk akun Google berikutnya.</p>
+    <p>File dokumen, spreadsheet, presentasi, dan PDF punya dua pilihan buka di panel detail file (klik file-nya) dan di menu ⋯: <b>Buka di Wordly/Sheetly/Slidely/Pdfly</b> sesuai jenis file, atau <b>Buka di Google Drive</b>.</p>
     <p>Karena aplikasi masih berstatus <b>Testing</b> di Google, akun yang boleh login adalah akun yang sudah ditambahkan sebagai <b>test user</b>. Kalau login ditolak Google, akun tersebut perlu ditambahkan dulu sebagai test user.</p>
     <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub akan mencoba memperbaruinya otomatis, dan kalau tidak bisa, cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai.</p>
     <div class="mrow">
@@ -353,6 +354,36 @@ var EXPORTS={
   "application/vnd.google-apps.presentation":["application/vnd.openxmlformats-officedocument.presentationml.presentation",".pptx"],
   "application/vnd.google-apps.drawing":["image/png",".png"]
 };
+
+/* Aplikasi kantor pendamping: file dokumen/spreadsheet/presentasi/PDF
+   bisa dibuka di aplikasi ini ATAU di Google Drive (dua pilihan).
+   Alamat resmi tiap aplikasi (GitHub Pages, satu origin dengan DriveHub
+   versi GitHub Pages sehingga serah-terima file di bawah bisa dibaca). */
+var OFFICE_APPS={
+  wordly:{key:"wordly",name:"Wordly",url:"https://misteradotz.github.io/wordly/"},
+  sheetly:{key:"sheetly",name:"Sheetly",url:"https://misteradotz.github.io/sheetly/"},
+  slidely:{key:"slidely",name:"Slidely",url:"https://misteradotz.github.io/slidely/"},
+  pdfly:{key:"pdfly",name:"Pdfly",url:"https://misteradotz.github.io/pdfly/"}
+};
+var OFFICE_ORIGIN="https://misteradotz.github.io";
+function appForFile(f){
+  if(!f||kindOf(f).key==="folder")return null;
+  var m=(f.mimeType||"").toLowerCase();
+  var ext=((f.name||"").match(/\.([a-z0-9]+)$/i)||[])[1];
+  ext=ext?ext.toLowerCase():"";
+  if(m==="application/pdf"||ext==="pdf")return OFFICE_APPS.pdfly;
+  if(m==="application/vnd.google-apps.document"||
+     m==="application/vnd.openxmlformats-officedocument.wordprocessingml.document"||
+     m==="application/msword"||ext==="docx"||ext==="doc"||ext==="txt")return OFFICE_APPS.wordly;
+  if(m==="application/vnd.google-apps.spreadsheet"||
+     m==="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"||
+     m==="application/vnd.ms-excel"||m==="text/csv"||
+     ext==="xlsx"||ext==="xls"||ext==="csv"||ext==="tsv")return OFFICE_APPS.sheetly;
+  if(m==="application/vnd.google-apps.presentation"||
+     m==="application/vnd.openxmlformats-officedocument.presentationml.presentation"||
+     m==="application/vnd.ms-powerpoint"||ext==="pptx"||ext==="ppt")return OFFICE_APPS.slidely;
+  return null;
+}
 
 /* ================= Drive API ================= */
 function api(a,path,opts){
@@ -654,7 +685,7 @@ function openFile(f){
   S.selected=f; renderContent(); showDetail(f);
 }
 function showDetail(f){
-  var a=acct(f.acctEmail), k=kindOf(f);
+  var a=acct(f.acctEmail), k=kindOf(f), app=appForFile(f);
   $("drawer").innerHTML=
     '<div style="display:flex;justify-content:space-between;align-items:center">'+iconHTML(f)+
     '<button class="iconbtn" id="drawerX" aria-label="Tutup detail">✕</button></div>'+
@@ -667,7 +698,8 @@ function showDetail(f){
     '<dt>Pemilik</dt><dd>'+esc(f.owners&&f.owners[0]?f.owners[0].displayName||f.owners[0].emailAddress:"—")+'</dd>'+
     '<dt>Dibagikan</dt><dd>'+(f.shared?"Ya":"Tidak")+'</dd></dl>'+
     '<div class="acts">'+
-    '<button class="btn primary" id="dOpen">Buka di Google Drive</button>'+
+    (app?'<button class="btn primary" id="dOpenApp">Buka di '+app.name+'</button>':"")+
+    '<button class="btn'+(app?"":" primary")+'" id="dOpen">Buka di Google Drive</button>'+
     '<button class="btn" id="dDown">⬇ Unduh'+(EXPORTS[f.mimeType]?" ("+EXPORTS[f.mimeType][1].slice(1).toUpperCase()+")":"")+'</button>'+
     (S.accounts.length>1?'<button class="btn" id="dCopy">Salin ke akun lain…</button>':"")+
     '<button class="btn" id="dRename">Ganti nama</button>'+
@@ -677,6 +709,7 @@ function showDetail(f){
     '</div>';
   $("drawer").classList.add("open");
   $("drawerX").onclick=function(){ S.selected=null; closeDrawer(); renderContent(); };
+  var dApp=$("dOpenApp"); if(dApp)dApp.onclick=function(){ openInOfficeApp(f,dApp); };
   $("dOpen").onclick=function(){ if(f.webViewLink)window.open(f.webViewLink,"_blank","noopener"); };
   $("dDown").onclick=function(){ downloadFile(f); };
   var dc=$("dCopy"); if(dc)dc.onclick=function(){ pickCopyTarget(f); };
@@ -711,6 +744,110 @@ function downloadFile(f){
     link.href=url; link.download=d.name; document.body.appendChild(link); link.click(); link.remove();
     setTimeout(function(){URL.revokeObjectURL(url);},4000);
   }).catch(function(e){ toast(e.message); });
+}
+/* ================= buka di Wordly/Sheetly/Slidely/Pdfly =================
+   Serah-terima file ke aplikasi pendamping, dua jalur sekaligus:
+   1) IndexedDB "drivehub-handoff" / store "files", kunci = id serah-terima.
+      Di GitHub Pages semua aplikasi satu origin, jadi aplikasi tujuan
+      membaca file dari sini memakai parameter ?drivehub=<id> di alamatnya
+      (tetap bekerja walau tab aplikasi tujuan dimuat ulang).
+   2) postMessage ke tab aplikasi tujuan (bekerja juga bila DriveHub
+      dibuka dari origin lain): DriveHub mengirim {type:"drivehub:handoff",
+      handoffId, name, app} berulang sampai aplikasi tujuan membalas
+      {type:"drivehub:ready"|"drivehub:request", handoffId}, lalu DriveHub
+      mengirim {type:"drivehub:file", handoffId, name, mimeType,
+      originalMimeType, driveFileId, acctEmail, app, arrayBuffer}.
+      Aplikasi tujuan membalas {type:"drivehub:ack", handoffId} setelah
+      file terbuka, dan menghapus entri IndexedDB-nya.
+   driveFileId + acctEmail ikut dikirim supaya aplikasi tujuan tahu file
+   Drive asal untuk menyimpan hasil edit kembali ke file yang sama
+   (token akun ada di localStorage "drivehub.session.v1" origin yang sama;
+   token tidak pernah ditaruh di alamat URL). File Google (Dokumen/
+   Spreadsheet/Presentasi) diekspor dulu menjadi .docx/.xlsx/.pptx. */
+var pendingHandoffs={};
+function storeHandoff(p){
+  return new Promise(function(resolve,reject){
+    if(!window.indexedDB){ reject(new Error("IndexedDB tidak tersedia")); return; }
+    var req=indexedDB.open("drivehub-handoff",1);
+    req.onupgradeneeded=function(){ req.result.createObjectStore("files",{keyPath:"id"}); };
+    req.onerror=function(){ reject(req.error||new Error("IndexedDB gagal dibuka")); };
+    req.onsuccess=function(){
+      var db=req.result, tx=db.transaction("files","readwrite"), store=tx.objectStore("files");
+      store.put(p);
+      var cutoff=Date.now()-24*60*60*1000, cur=store.openCursor();
+      cur.onsuccess=function(){ var c=cur.result;
+        if(c){ if(c.value&&c.value.createdAt<cutoff&&c.value.id!==p.id)c.delete(); c.continue(); } };
+      tx.oncomplete=function(){ db.close(); resolve(); };
+      tx.onerror=function(){ db.close(); reject(tx.error||new Error("IndexedDB gagal menulis")); };
+    };
+  });
+}
+function sendHandoffFile(h,target){
+  h.blob.arrayBuffer().then(function(buf){
+    target.postMessage({type:"drivehub:file",handoffId:h.payload.id,app:h.payload.app,
+      name:h.payload.name,mimeType:h.payload.mimeType,
+      originalMimeType:h.payload.originalMimeType,
+      driveFileId:h.payload.driveFileId,acctEmail:h.payload.acctEmail,
+      arrayBuffer:buf},OFFICE_ORIGIN,[buf]);
+  }).catch(function(){});
+}
+window.addEventListener("message",function(ev){
+  if(ev.origin!==OFFICE_ORIGIN||!ev.data||!ev.source)return;
+  var h=pendingHandoffs[ev.data.handoffId]; if(!h)return;
+  if(ev.data.type==="drivehub:ready"||ev.data.type==="drivehub:request")sendHandoffFile(h,ev.source);
+  if(ev.data.type==="drivehub:ack"){ clearInterval(h.timer); delete pendingHandoffs[ev.data.handoffId]; }
+});
+function openInOfficeApp(f,btn){
+  var app=appForFile(f); if(!app)return;
+  var a=acct(f.acctEmail);
+  if(!a||a.expired){ toast("Sesi akun "+f.acctEmail+" kedaluwarsa. Klik akunnya untuk masuk lagi, lalu coba lagi."); return; }
+  /* Tab dibuka sekarang juga (sebelum unduhan async) agar tidak diblokir
+     pemblokir pop-up; alamatnya diisi setelah file siap. */
+  var win=window.open("about:blank","_blank");
+  if(win){ try{
+    win.document.title="Membuka di "+app.name+"…";
+    win.document.body.style.cssText="font-family:system-ui,sans-serif;padding:32px;color:#17202a";
+    win.document.body.textContent="Menyiapkan “"+f.name+"” untuk dibuka di "+app.name+"…";
+  }catch(e){} }
+  if(btn){ btn.disabled=true; btn.textContent="Menyiapkan file…"; }
+  toast("Menyiapkan "+f.name+" untuk dibuka di "+app.name+"…");
+  downloadBlob(a,f).then(function(d){
+    var id="dh-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
+    var payload={id:id,app:app.key,name:d.name,mimeType:d.type,
+      originalMimeType:f.mimeType||"",driveFileId:f.id,acctEmail:f.acctEmail,
+      createdAt:Date.now(),blob:d.blob};
+    var h={payload:payload,blob:d.blob,timer:null};
+    pendingHandoffs[id]=h;
+    /* Gagal simpan ke IndexedDB tidak fatal: jalur postMessage tetap jalan. */
+    return storeHandoff(payload).catch(function(){}).then(function(){ return h; });
+  }).then(function(h){
+    var url=app.url+"?drivehub="+encodeURIComponent(h.payload.id);
+    if(btn){ btn.disabled=false; btn.textContent="Buka di "+app.name; }
+    if(win&&!win.closed){
+      win.location.assign(url);
+      var tries=0;
+      h.timer=setInterval(function(){
+        tries++;
+        if(!pendingHandoffs[h.payload.id]||win.closed||tries>90){ clearInterval(h.timer); return; }
+        try{ win.postMessage({type:"drivehub:handoff",handoffId:h.payload.id,
+          app:app.key,name:h.payload.name},OFFICE_ORIGIN); }catch(e){}
+      },700);
+    }else{
+      /* Pop-up diblokir: beri tautan yang diklik pengguna sendiri.
+         File sudah tersimpan untuk diambil aplikasi tujuan lewat
+         parameter ?drivehub= di alamat tautan ini. */
+      openGeneric('<h2>File siap dibuka di '+app.name+'</h2><p>Browser memblokir tab baru otomatis. '+
+        'Klik tombol di bawah untuk membuka “'+esc(f.name)+'” di '+app.name+'.</p>'+
+        '<div class="mrow"><button class="btn" data-close="genScrim">Batal</button>'+
+        '<a class="btn primary" href="'+esc(url)+'" target="_blank" rel="noopener" '+
+        'style="text-decoration:none">Buka di '+app.name+'</a></div>');
+      wireClose($("genModal"));
+    }
+  }).catch(function(e){
+    if(win&&!win.closed)win.close();
+    if(btn){ btn.disabled=false; btn.textContent="Buka di "+app.name; }
+    toast(e.message);
+  });
 }
 function uploadTo(a,file,folderId,onProgress){
   return new Promise(function(resolve,reject){
@@ -818,10 +955,11 @@ var menuEl=null;
 function showMenu(f,x,y){
   hideMenu();
   menuEl=document.createElement("div"); menuEl.className="menu";
-  var isFolder=kindOf(f).key==="folder";
+  var isFolder=kindOf(f).key==="folder", app=appForFile(f);
   menuEl.innerHTML=
     (isFolder?'<button data-act="open">Buka folder</button>'
-             :'<button data-act="open">Buka di Google Drive</button><button data-act="down">⬇ Unduh</button>')+
+             :(app?'<button data-act="openapp">Buka di '+app.name+'</button>':"")+
+              '<button data-act="open">Buka di Google Drive</button><button data-act="down">⬇ Unduh</button>')+
     (S.accounts.length>1&&!isFolder?'<button data-act="copy">Salin ke akun lain…</button>':"")+
     '<button data-act="rename">Ganti nama</button>'+
     '<button data-act="detail">Detail</button>'+
@@ -832,6 +970,7 @@ function showMenu(f,x,y){
   menuEl.style.top=Math.max(8,Math.min(y,innerHeight-h-8))+"px";
   Array.prototype.forEach.call(menuEl.querySelectorAll("[data-act]"),function(b){
     b.onclick=function(){ var act=b.getAttribute("data-act"); hideMenu();
+      if(act==="openapp")openInOfficeApp(f);
       if(act==="open")isFolder?openFile(f):(f.webViewLink&&window.open(f.webViewLink,"_blank","noopener"));
       if(act==="down")downloadFile(f);
       if(act==="copy")pickCopyTarget(f);
