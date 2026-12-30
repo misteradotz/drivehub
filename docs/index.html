@@ -219,7 +219,7 @@ main{min-width:0}
     <section class="panel">
       <h2>Status koneksi</h2>
       <p class="setupnote" style="margin:6px 0 0"><span class="statusdot ok"></span><span>Siap — klik <b>Tambah akun</b> untuk login.</span></p>
-      <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub, dan token hanya hidup di sesi tab ini — refresh halaman tetap terhubung, tutup tab sesi selesai.</p>
+      <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi tutup tab atau browser pun tetap terhubung saat dibuka lagi.</p>
     </section>
   </aside>
 
@@ -244,7 +244,7 @@ main{min-width:0}
     <h2 id="setupTitle">Pengaturan DriveHub</h2>
     <p>DriveHub sudah siap dipakai — tidak ada yang perlu diisi. Klik <b>Tambah akun</b>, lalu login lewat jendela resmi Google dan izinkan akses Drive. Ulangi untuk akun Google berikutnya.</p>
     <p>Karena aplikasi masih berstatus <b>Testing</b> di Google, akun yang boleh login adalah akun yang sudah ditambahkan sebagai <b>test user</b>. Kalau login ditolak Google, akun tersebut perlu ditambahkan dulu sebagai test user.</p>
-    <p>Kata sandi tidak pernah lewat DriveHub, dan token login hanya hidup di sesi tab ini — refresh halaman tetap terhubung, tetapi tutup tab berarti sesi selesai dan perlu login lagi. Token Google sendiri kedaluwarsa sekitar 1 jam; kalau itu terjadi, klik akunnya untuk masuk lagi.</p>
+    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub akan mencoba memperbaruinya otomatis, dan kalau tidak bisa, cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai.</p>
     <div class="mrow">
       <button class="btn" data-close="setupScrim">Tutup</button>
       <button class="btn primary" id="setupAdd">+ Hubungkan akun Google</button>
@@ -263,10 +263,11 @@ main{min-width:0}
 <script>
 "use strict";
 /* ================= state =================
-   Sesi (akun + token akses Google) disimpan di sessionStorage tab ini saja,
-   supaya refresh halaman tidak memutus login. Tutup tab = sesi hilang.
-   Token Google kedaluwarsa ~1 jam; sesudah itu akun ditandai kedaluwarsa
-   dan cukup diklik untuk masuk lagi. */
+   Sesi (akun + token akses Google) disimpan di localStorage browser ini,
+   supaya refresh, tutup tab, dan tutup browser tidak memutus login.
+   Token Google kedaluwarsa ~1 jam; DriveHub mencoba memperbaruinya
+   diam-diam, dan kalau gagal akun tetap tersimpan untuk masuk lagi
+   sekali klik. "Putuskan akun" menghapusnya dari perangkat ini. */
 var S = {
   accounts: [],          // {email,name,picture,token,usage,limit,expired,color}
   view: "all",           // "all" or account email
@@ -291,23 +292,27 @@ function fmtDate(iso){ if(!iso)return "—"; var d=new Date(iso);
 function acct(email){ for(var i=0;i<S.accounts.length;i++) if(S.accounts[i].email===email) return S.accounts[i]; return null; }
 function activeAcct(){ return S.view==="all"?null:acct(S.view); }
 
-/* ================= session (per-tab, survives refresh) ================= */
+/* ================= session (tersimpan di browser ini) ================= */
 var SESSION_KEY="drivehub.session.v1";
 function saveSession(){
   try{
-    if(!S.accounts.length){ sessionStorage.removeItem(SESSION_KEY); return; }
-    sessionStorage.setItem(SESSION_KEY,JSON.stringify({
+    if(!S.accounts.length){ localStorage.removeItem(SESSION_KEY); }
+    else localStorage.setItem(SESSION_KEY,JSON.stringify({
       view:S.view,
       accounts:S.accounts.map(function(a){ return {
         email:a.email,name:a.name,picture:a.picture,token:a.token,
         usage:a.usage,limit:a.limit,color:a.color,expiresAt:a.expiresAt||0
       };})
     }));
+    try{ sessionStorage.removeItem(SESSION_KEY); }catch(e2){}
   }catch(e){ /* storage tidak tersedia: sesi tetap jalan di memori */ }
 }
 function restoreSession(){
   var raw=null;
-  try{ raw=sessionStorage.getItem(SESSION_KEY); }catch(e){}
+  try{ raw=localStorage.getItem(SESSION_KEY); }catch(e){}
+  if(!raw){ /* migrasi sesi lama yang hanya hidup per-tab */
+    try{ raw=sessionStorage.getItem(SESSION_KEY); }catch(e){}
+  }
   if(!raw) return false;
   try{
     var data=JSON.parse(raw);
@@ -377,16 +382,18 @@ function refreshQuota(a){
 }
 
 /* ================= OAuth ================= */
-function connectAccount(hintEmail){
+function connectAccount(hintEmail,opts){
+  opts=opts||{};
+  var silent=!!opts.silent, done=opts.onDone||function(){};
   if(!(window.google&&google.accounts&&google.accounts.oauth2)){
-    toast("Pustaka login Google belum termuat. Periksa koneksi internet, lalu coba lagi."); return;
+    if(!silent)toast("Pustaka login Google belum termuat. Periksa koneksi internet, lalu coba lagi.");
+    done(false); return;
   }
   var client=google.accounts.oauth2.initTokenClient({
     client_id:GOOGLE_CLIENT_ID, scope:SCOPES,
     hint:hintEmail||undefined,
-    prompt:hintEmail?"":"select_account",
     callback:function(resp){
-      if(resp.error){ toast("Login dibatalkan atau ditolak Google ("+resp.error+")."); return; }
+      if(resp.error){ if(!silent)toast("Login dibatalkan atau ditolak Google ("+resp.error+")."); done(false); return; }
       var a={email:hintEmail||"",name:"",picture:"",token:resp.access_token,usage:0,limit:null,expired:false,
              expiresAt:Date.now()+((+resp.expires_in||3600)*1000),
              color:COLORS[S.accounts.length%COLORS.length]};
@@ -397,15 +404,49 @@ function connectAccount(hintEmail){
         var old=acct(a.email);
         if(old){ old.token=a.token; old.expired=false; old.expiresAt=a.expiresAt; old.name=a.name; old.picture=a.picture; old.usage=a.usage; old.limit=a.limit; }
         else S.accounts.push(a);
-        S.view=a.email; S.folderStack=[]; S.query=""; $("q").value="";
-        saveSession();
-        toast("Akun "+a.email+" terhubung.");
-        renderAll(); loadFiles();
-      }).catch(function(e){ toast(e.message); });
+        if(!silent){ S.view=a.email; S.folderStack=[]; S.query=""; $("q").value=""; }
+        saveSession(); scheduleTokenRefresh();
+        if(!silent)toast("Akun "+a.email+" terhubung.");
+        renderAll(); loadFiles(); done(true);
+      }).catch(function(e){ if(!silent)toast(e.message); done(false); });
     },
-    error_callback:function(e){ toast("Jendela login Google tertutup atau diblokir browser. Izinkan pop-up untuk halaman ini, lalu coba lagi."); }
+    error_callback:function(e){
+      if(!silent)toast("Jendela login Google tertutup atau diblokir browser. Izinkan pop-up untuk halaman ini, lalu coba lagi.");
+      done(false);
+    }
   });
-  client.requestAccessToken();
+  /* silent: coba perbarui token tanpa jendela (prompt "none") — berhasil
+     bila akun Google masih login di browser dan izin sudah pernah diberikan.
+     hint tanpa silent: langsung ke akun itu, tanpa pemilih akun. */
+  client.requestAccessToken({prompt:silent?"none":(hintEmail?"":"select_account")});
+}
+/* Perbarui token diam-diam sebelum kedaluwarsa selama halaman terbuka,
+   dan saat halaman dibuka lagi sesudah ditutup. */
+var refreshTimer=null;
+function scheduleTokenRefresh(){
+  clearTimeout(refreshTimer);
+  var next=Infinity;
+  S.accounts.forEach(function(a){ if(a.expiresAt&&a.expiresAt>Date.now())next=Math.min(next,a.expiresAt); });
+  if(!isFinite(next))return;
+  var wait=Math.max(5000,next-Date.now()-60000);
+  refreshTimer=setTimeout(function(){
+    var due=S.accounts.filter(function(a){ return !a.expiresAt||Date.now()>=a.expiresAt-60000; });
+    refreshExpired(due);
+  },wait);
+}
+function refreshExpired(list){
+  list=(list||[]).filter(function(a){ return acct(a.email); });
+  if(!list.length){ scheduleTokenRefresh(); return; }
+  var a=list[0];
+  connectAccount(a.email,{silent:true,onDone:function(ok){
+    if(!ok&&acct(a.email)){ a.expired=true; saveSession(); renderAccounts(); renderContent(); }
+    refreshExpired(list.slice(1));
+  }});
+}
+function waitForGoogle(cb,tries){
+  if(window.google&&google.accounts&&google.accounts.oauth2){ cb(); return; }
+  if((tries||0)>=50)return;
+  setTimeout(function(){ waitForGoogle(cb,(tries||0)+1); },200);
 }
 
 /* ================= loading ================= */
@@ -547,7 +588,7 @@ function renderContent(){
     :(!S.accounts.some(function(a){return !a.expired;})?S.accounts[0]:null);
   if(expiredAcct&&!(S.query&&S.scope==="all")){
     box.innerHTML='<div class="empty"><h2>Sesi '+esc(expiredAcct.email)+' kedaluwarsa</h2>'+
-      '<p>Token Google berlaku sekitar 1 jam. Akunmu tetap tersimpan di tab ini — klik tombol di bawah (atau klik akunnya di panel kiri) untuk masuk lagi, tanpa perlu memilih akun dari awal.</p>'+
+      '<p>Token Google berlaku sekitar 1 jam dan pembaruan otomatisnya tidak berhasil (biasanya karena akun Google sudah keluar dari browser). Akunmu tetap tersimpan di perangkat ini — klik tombol di bawah (atau klik akunnya di panel kiri) untuk masuk lagi, tanpa perlu memilih akun dari awal.</p>'+
       '<button class="btn primary" id="reconnectBtn">Masuk lagi sebagai '+esc(expiredAcct.email)+'</button></div>';
     $("reconnectBtn").onclick=function(){ connectAccount(expiredAcct.email); };
     return;
@@ -652,7 +693,7 @@ function disconnect(email){
   S.accounts=S.accounts.filter(function(a){return a.email!==email;});
   if(S.view===email){ S.view=S.accounts.length?S.accounts[0].email:"all"; S.folderStack=[]; }
   S.selected=null; closeDrawer(); saveSession(); renderAll(); loadFiles();
-  toast("Akun "+email+" diputuskan dari sesi ini.");
+  toast("Akun "+email+" diputuskan dan dihapus dari perangkat ini.");
 }
 function downloadBlob(a,f){
   var ex=EXPORTS[f.mimeType];
@@ -843,14 +884,18 @@ document.addEventListener("drop",function(e){
     handleUploads(e.dataTransfer.files);
   }
 });
-/* Pulihkan sesi tab ini (mis. setelah refresh), lalu muat file lagi. */
+/* Pulihkan akun tersimpan (refresh / buka lagi setelah ditutup), muat file,
+   dan perbarui diam-diam token yang sudah kedaluwarsa. */
 var restored=restoreSession();
 renderAll();
 if(restored){
+  saveSession(); /* tulis ulang ke localStorage (migrasi sesi lama) */
   S.accounts.filter(function(a){return !a.expired;}).forEach(function(a){
     refreshQuota(a).then(renderAccounts).catch(function(){});
   });
-  loadFiles();
+  loadFiles(); scheduleTokenRefresh();
+  var expired=S.accounts.filter(function(a){return a.expired;});
+  if(expired.length)waitForGoogle(function(){ refreshExpired(expired); });
 }
 </script>
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script></body>
