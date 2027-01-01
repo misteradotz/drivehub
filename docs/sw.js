@@ -1,4 +1,4 @@
-const CACHE = 'drivehub-v16';
+const CACHE = 'drivehub-v17';
 
 /* Streaming video/musik dari Drive langsung di DriveHub.
    Pemutar meminta alamat same-origin "drive-media?acct=…&file=…";
@@ -42,14 +42,22 @@ async function driveMedia(request) {
   const headers = { Authorization: 'Bearer ' + token };
   const range = request.headers.get('range');
   if (range) headers.Range = range;
-  const resp = await fetch(
-    'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) +
-      '?alt=media&supportsAllDrives=true',
-    { headers }
-  );
+  let resp;
+  try {
+    resp = await fetch(
+      'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) +
+        '?alt=media&supportsAllDrives=true',
+      { headers }
+    );
+  } catch (e) {
+    return new Response('Gagal mengambil media dari Drive', { status: 502 });
+  }
   const out = new Headers(resp.headers);
   out.set('Accept-Ranges', 'bytes');
   out.delete('set-cookie');
+  /* Body fetch sudah ter-decode; header encoding/length lama bisa
+     membuat pemutar menolak stream. */
+  out.delete('content-encoding');
   return new Response(resp.body, {
     status: resp.status,
     statusText: resp.statusText,
@@ -83,8 +91,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(e.request)
       .then((r) => {
-        const copy = r.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        if (r.ok && r.status === 200 && !e.request.headers.get('range')) {
+          const copy = r.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        }
         return r;
       })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html')))

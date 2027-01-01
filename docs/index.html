@@ -173,6 +173,15 @@ main{min-width:0}
 #playerStatus .qbar{margin-top:8px}
 .player-controls{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
 .player-controls .btn{flex:1 1 auto;justify-content:center}
+#playerStageWrap{position:relative}
+#playerStage video,#playerStage audio{pointer-events:auto}
+#playerBigPlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;
+  width:84px;height:84px;border-radius:50%;background:rgba(26,115,232,.94);color:#fff;
+  font-size:34px;line-height:1;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 8px 28px rgba(0,0,0,.35);cursor:pointer;padding-left:6px}
+#playerBigPlay:hover{background:rgba(26,115,232,1)}
+#playerBigPlay[hidden]{display:none}
+.player-controls{position:relative;z-index:2}
 
 @media (max-width:900px){
   .searchwrap{flex:1 1 100%;order:3;min-width:0}
@@ -230,7 +239,7 @@ main{min-width:0}
       <h2>Status koneksi</h2>
       <p class="setupnote" style="margin:6px 0 0"><span class="statusdot ok"></span><span>Siap — klik <b>Tambah akun</b> untuk login.</span></p>
       <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi tutup tab atau browser pun tetap terhubung saat dibuka lagi. Token Google berlaku sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang.</p>
-      <p class="qtext" style="margin:8px 0 0">DriveHub versi 11</p>
+      <p class="qtext" style="margin:8px 0 0">DriveHub versi 12</p>
     </section>
   </aside>
 
@@ -259,7 +268,7 @@ main{min-width:0}
     <p>File dokumen, spreadsheet, presentasi, dan PDF punya dua pilihan buka di panel detail file (klik file-nya) dan di menu ⋯: <b>Buka di Wordly/Sheetly/Slidely/Pdfly</b> sesuai jenis file, atau <b>Buka di Google Drive</b>.</p>
     <p>Kapasitas akun <b>belajar.id</b> ditampilkan <b>100 GB per akun</b>. Google melaporkan kuota bersama seluruh domain belajar.id (ribuan TB) lewat API-nya; angka domain itu bukan kapasitas akunmu, jadi DriveHub tidak menampilkannya sebagai kapasitas akun dan menghitung pemakaian dari file Drive akunmu sendiri.</p>
     <p>Karena aplikasi masih berstatus <b>Testing</b> di Google, akun yang boleh login adalah akun yang sudah ditambahkan sebagai <b>test user</b>. Kalau login ditolak Google, akun tersebut perlu ditambahkan dulu sebagai test user.</p>
-    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang (termasuk saat halaman dibuka lagi dan saat token ditolak Google), jadi biasanya kamu tidak perlu login ulang. Kalau Google tetap menolak pembaruan otomatis — misalnya akun Google sudah keluar dari Chrome — akunmu tetap tersimpan dan cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai. <span style="white-space:nowrap">(DriveHub versi 11)</span></p>
+    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang (termasuk saat halaman dibuka lagi dan saat token ditolak Google), jadi biasanya kamu tidak perlu login ulang. Kalau Google tetap menolak pembaruan otomatis — misalnya akun Google sudah keluar dari Chrome — akunmu tetap tersimpan dan cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai. <span style="white-space:nowrap">(DriveHub versi 12)</span></p>
     <div class="mrow">
       <button class="btn" data-close="setupScrim">Tutup</button>
       <button class="btn primary" id="setupAdd">+ Hubungkan akun Google</button>
@@ -274,9 +283,10 @@ main{min-width:0}
       <div style="min-width:0"><h2 id="playerTitle">Memutar…</h2><p id="playerMeta"></p></div>
       <button class="iconbtn" id="playerX" aria-label="Tutup pemutar">✕</button>
     </div>
-    <div id="playerStage"></div>
+    <div id="playerStageWrap"><div id="playerStage"></div><button id="playerBigPlay" aria-label="Putar">▶</button></div>
     <div id="playerStatus" role="status"></div>
     <div class="player-controls">
+      <button class="btn primary" id="playerPlay">▶ Putar</button>
       <button class="btn" id="playerPrev">⏮ Sebelumnya</button>
       <button class="btn" id="playerNext">Berikutnya ⏭</button>
       <button class="btn" id="playerDown">⬇ Unduh</button>
@@ -1077,13 +1087,21 @@ function downloadFile(f){
    seluruh file ke memori Chromebook. Token tidak pernah ada di alamat.
    Bila service worker belum mengendalikan halaman (mis. file HTML lokal),
    file diunduh dulu sebagai blob dengan progress bar, lalu diputar. */
-var player={file:null,queue:[],index:-1,url:null,abort:null,el:null};
+var player={file:null,queue:[],index:-1,url:null,abort:null,el:null,med:null,toggle:null,watchdog:null};
+function syncPlayButtons(){
+  var el=player.el, playing=!!(el&&!el.paused&&!el.ended);
+  var b=$("playerPlay"), big=$("playerBigPlay");
+  if(b){ b.disabled=!el; b.textContent=playing?"⏸ Jeda":"▶ Putar"; }
+  if(big)big.hidden=!el||playing;
+}
 function playerStatus(html){ $("playerStatus").innerHTML=html||""; }
 function stopPlayerMedia(){
+  if(player.watchdog){ clearTimeout(player.watchdog); player.watchdog=null; }
+  player.toggle=null; player.med=null;
   if(player.abort){ try{player.abort.abort();}catch(e){} player.abort=null; }
   if(player.el){ try{player.el.pause();player.el.removeAttribute("src");player.el.load();}catch(e){} player.el=null; }
   if(player.url){ URL.revokeObjectURL(player.url); player.url=null; }
-  $("playerStage").innerHTML="";
+  $("playerStage").innerHTML=""; syncPlayButtons();
 }
 function closePlayer(){ stopPlayerMedia(); player.file=null; closeModal("playerScrim"); }
 function openPlayer(f){
@@ -1106,49 +1124,88 @@ function showPlayer(f){
   $("playerDown").onclick=function(){ downloadFile(f); };
   $("playerDrive").onclick=function(){ if(f.webViewLink)window.open(f.webViewLink,"_blank","noopener"); };
   if(!a||a.expired){
+    syncPlayButtons();
     playerStatus("Sesi akun "+esc(f.acctEmail)+" kedaluwarsa, jadi "+med.label.toLowerCase()+
       " belum bisa diputar. <button class=\"btn primary\" id=\"playerReconnect\" style=\"margin-left:6px\">Masuk lagi</button>");
     $("playerReconnect").onclick=function(){ closePlayer(); connectAccount(f.acctEmail); };
     return;
   }
   var el=document.createElement(med.kind);
-  el.controls=true; el.autoplay=true; el.preload="metadata";
+  el.controls=true; el.preload="auto";
   if(med.kind==="video"){ el.playsInline=true; }
   el.setAttribute("aria-label","Pemutar "+med.label.toLowerCase()+" "+f.name);
-  player.el=el; $("playerStage").appendChild(el);
+  player.el=el; player.med=med; $("playerStage").appendChild(el);
   playerStatus("Memuat "+med.label.toLowerCase()+" dari Drive…");
-  el.addEventListener("canplay",function(){ playerStatus(""); });
-  el.addEventListener("playing",function(){ playerStatus(""); });
+  syncPlayButtons();
+  var triedBlob=false;
+  function fallbackBlob(){
+    if(triedBlob||player.file!==f)return;
+    triedBlob=true;
+    if(player.watchdog){ clearTimeout(player.watchdog); player.watchdog=null; }
+    loadPlayerBlob(f,med,el);
+  }
+  function tryPlay(){
+    if(player.file!==f)return;
+    if(!el.getAttribute("src")){ startLoad(); return; }
+    if(el.error){ fallbackBlob(); return; }
+    var pr;
+    try{ pr=el.play(); }catch(e){ pr=null; }
+    if(pr&&pr.catch)pr.catch(function(err){
+      if(player.file!==f)return;
+      syncPlayButtons();
+      if(err&&err.name==="NotAllowedError"){
+        playerStatus("Klik tombol <b>▶ Putar</b> untuk memutar "+med.label.toLowerCase()+" ini.");
+      }else if(el.getAttribute("src")&&el.getAttribute("src").indexOf("drive-media")>=0){
+        fallbackBlob();
+      }
+    });
+  }
+  player.toggle=function(){
+    if(player.file!==f||!player.el)return;
+    if(!el.paused&&!el.ended){ el.pause(); syncPlayButtons(); return; }
+    tryPlay();
+  };
+  function startLoad(){
+    if(player.file!==f)return;
+    if(navigator.serviceWorker&&navigator.serviceWorker.controller&&!triedBlob){
+      el.src="drive-media?acct="+encodeURIComponent(f.acctEmail)+"&file="+encodeURIComponent(f.id);
+      /* Streaming macet / service worker lama menjawab 404 tanpa
+         memicu error: jangan biarkan tombol play mati, unduh blob. */
+      if(player.watchdog)clearTimeout(player.watchdog);
+      player.watchdog=setTimeout(function(){
+        if(player.file===f&&el.readyState<2)fallbackBlob();
+      },12000);
+      tryPlay();
+    }else{
+      fallbackBlob();
+    }
+  }
+  el.addEventListener("canplay",function(){
+    if(player.watchdog){ clearTimeout(player.watchdog); player.watchdog=null; }
+    if(!el.paused)playerStatus("");
+    syncPlayButtons();
+  });
+  el.addEventListener("playing",function(){ playerStatus(""); syncPlayButtons(); });
+  el.addEventListener("pause",function(){ syncPlayButtons(); });
   el.addEventListener("ended",function(){
+    syncPlayButtons();
     if(player.index<player.queue.length-1){ player.index++; showPlayer(player.queue[player.index]); }
   });
-  var triedBlob=false;
   el.addEventListener("error",function(){
     if(player.file!==f||!el.getAttribute("src"))return;
-    if(!triedBlob&&el.getAttribute("src").indexOf("drive-media")>=0){
-      triedBlob=true; loadPlayerBlob(f,med,el); return;
-    }
+    if(!triedBlob&&el.getAttribute("src").indexOf("drive-media")>=0){ fallbackBlob(); return; }
+    syncPlayButtons();
     playerStatus("Browser tidak bisa memutar format ini langsung (mis. sebagian MKV/AVI/WMA). "+
       "Coba <b>Buka di Google Drive</b> untuk pratinjau Google, atau <b>Unduh</b> file-nya.");
   });
-  /* Token hampir kedaluwarsa: perbarui dulu supaya streaming tidak putus
-     di tengah; kegagalan tidak fatal, token lama tetap dicoba. */
-  var ready=(a.expiresAt&&a.expiresAt-Date.now()<300000)
-    ?silentRefresh(a.email).catch(function(){return false;})
-    :Promise.resolve(true);
-  ready.then(function(){
-    if(player.file!==f)return;
-    if(navigator.serviceWorker&&navigator.serviceWorker.controller){
-      /* Pastikan sesi terbaru (token) sudah tertulis ke IndexedDB,
-         karena service worker membaca token dari sana. */
-      return idbSaveSession(sessionPayload()).then(function(){
-        if(player.file!==f)return;
-        el.src="drive-media?acct="+encodeURIComponent(f.acctEmail)+"&file="+encodeURIComponent(f.id);
-        var pr=el.play(); if(pr&&pr.catch)pr.catch(function(){});
-      });
-    }
-    triedBlob=true; loadPlayerBlob(f,med,el);
-  });
+  /* Segarkan token di latar belakang bila hampir kedaluwarsa dan
+     pastikan sesi tertulis ke IndexedDB untuk service worker, tetapi
+     jangan menunda pemutaran: penundaan async membuat play() kehilangan
+     klik pengguna dan ditolak kebijakan autoplay Chrome. */
+  if(a.expiresAt&&a.expiresAt-Date.now()<300000)
+    silentRefresh(a.email).catch(function(){return false;});
+  idbSaveSession(sessionPayload());
+  startLoad();
 }
 function loadPlayerBlob(f,med,el){
   var a=acct(f.acctEmail); if(!a)return;
@@ -1176,7 +1233,10 @@ function loadPlayerBlob(f,med,el){
     if(player.url)URL.revokeObjectURL(player.url);
     player.url=URL.createObjectURL(blob.type?blob:new Blob([blob],{type:med.mime}));
     el.src=player.url;
-    var pr=el.play(); if(pr&&pr.catch)pr.catch(function(){});
+    playerStatus("Klik tombol <b>▶ Putar</b> untuk memutar "+med.label.toLowerCase()+" ini.");
+    syncPlayButtons();
+    var pr=el.play();
+    if(pr&&pr.catch)pr.catch(function(){ syncPlayButtons(); });
   }).catch(function(e){
     if(player.file!==f||(e&&e.name==="AbortError"))return;
     playerStatus("Gagal memuat "+med.label.toLowerCase()+": "+esc(e.message||e)+
@@ -1184,6 +1244,8 @@ function loadPlayerBlob(f,med,el){
   });
 }
 $("playerX").onclick=closePlayer;
+$("playerPlay").onclick=function(){ if(player.toggle)player.toggle(); };
+$("playerBigPlay").onclick=function(){ if(player.toggle)player.toggle(); };
 $("playerScrim").addEventListener("click",function(e){ if(e.target===this)closePlayer(); });
 $("playerPrev").onclick=function(){
   if(player.index>0){ player.index--; showPlayer(player.queue[player.index]); }
@@ -1617,5 +1679,5 @@ restoreSessionIDB(function(ok){
   if(S.accounts.length)startWithSession();
 });
 </script>
-<script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script></body>
+<script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(function(r){r.update();}).catch(()=>{}))}</script></body>
 </html>
