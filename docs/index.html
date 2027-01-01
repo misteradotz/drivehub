@@ -247,7 +247,7 @@ main{min-width:0}
     <p>File dokumen, spreadsheet, presentasi, dan PDF punya dua pilihan buka di panel detail file (klik file-nya) dan di menu ⋯: <b>Buka di Wordly/Sheetly/Slidely/Pdfly</b> sesuai jenis file, atau <b>Buka di Google Drive</b>.</p>
     <p>Kapasitas akun <b>belajar.id</b> ditampilkan <b>100 GB per akun</b>. Google melaporkan kuota bersama seluruh domain belajar.id (ribuan TB) lewat API-nya; angka domain itu bukan kapasitas akunmu, jadi DriveHub tidak menampilkannya sebagai kapasitas akun dan menghitung pemakaian dari file Drive akunmu sendiri.</p>
     <p>Karena aplikasi masih berstatus <b>Testing</b> di Google, akun yang boleh login adalah akun yang sudah ditambahkan sebagai <b>test user</b>. Kalau login ditolak Google, akun tersebut perlu ditambahkan dulu sebagai test user.</p>
-    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang (termasuk saat halaman dibuka lagi dan saat token ditolak Google), jadi biasanya kamu tidak perlu login ulang. Kalau Google tetap menolak pembaruan otomatis — misalnya akun Google sudah keluar dari Chrome — akunmu tetap tersimpan dan cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai. <span style="white-space:nowrap">(DriveHub versi 9)</span></p>
+    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang (termasuk saat halaman dibuka lagi dan saat token ditolak Google), jadi biasanya kamu tidak perlu login ulang. Kalau Google tetap menolak pembaruan otomatis — misalnya akun Google sudah keluar dari Chrome — akunmu tetap tersimpan dan cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai. <span style="white-space:nowrap">(DriveHub versi 10)</span></p>
     <div class="mrow">
       <button class="btn" data-close="setupScrim">Tutup</button>
       <button class="btn primary" id="setupAdd">+ Hubungkan akun Google</button>
@@ -280,7 +280,7 @@ var S = {
   files: [],             // current listing, each tagged .acctEmail
   query: "", scope: "active",
   filter: "all", sort: "name", layout: "list",
-  selected: null, loading: false, reconnecting: false, connectingInteractive: false
+  removed: {}, selected: null, loading: false, reconnecting: false, connectingInteractive: false
 };
 var GOOGLE_CLIENT_ID = "276126567588-bl44ghtr4tp1iml2ienuhfev4ls4seeo.apps.googleusercontent.com";
 var COLORS = ["#1a73e8","#188038","#d93025","#f9ab00","#8430ce","#e37400","#12a5af","#b06000"];
@@ -356,6 +356,9 @@ function migrateSavedQuota(a){
    browser. Keduanya hanya ada di perangkat ini; "Putuskan akun"
    menghapus keduanya. */
 var SESSION_KEY="drivehub.session.v1";
+var SESSION_BACKUP_KEY="drivehub.session.backup.v1";
+var sessionWriteQueue=Promise.resolve();
+var sessionLoaded=false;
 function sessionDB(cb){
   if(!window.indexedDB){ cb(null); return; }
   try{
@@ -363,60 +366,107 @@ function sessionDB(cb){
     req.onupgradeneeded=function(){ req.result.createObjectStore("kv"); };
     req.onsuccess=function(){ cb(req.result); };
     req.onerror=function(){ cb(null); };
+    req.onblocked=function(){ cb(null); };
   }catch(e){ cb(null); }
 }
 function idbSaveSession(json){
-  sessionDB(function(db){
-    if(!db)return;
-    try{
-      var tx=db.transaction("kv","readwrite"), store=tx.objectStore("kv");
-      if(json)store.put(json,"session"); else store.delete("session");
-      tx.oncomplete=function(){ db.close(); };
-      tx.onerror=function(){ db.close(); };
-    }catch(e){ db.close(); }
+  /* Antrekan tulisan IndexedDB: membuka database bersifat async, jadi
+     tanpa antrean tulisan lama bisa selesai belakangan dan menimpa
+     sesi yang lebih baru (akun tampak hilang saat dibuka lagi). */
+  sessionWriteQueue=sessionWriteQueue.then(function(){
+    return new Promise(function(resolve){
+      sessionDB(function(db){
+        if(!db){ resolve(); return; }
+        try{
+          var tx=db.transaction("kv","readwrite"), store=tx.objectStore("kv");
+          if(json)store.put(json,"session"); else store.delete("session");
+          tx.oncomplete=function(){ db.close(); resolve(); };
+          tx.onerror=function(){ db.close(); resolve(); };
+          tx.onabort=function(){ db.close(); resolve(); };
+        }catch(e){ db.close(); resolve(); }
+      });
+    });
   });
+  return sessionWriteQueue;
 }
 function persistStorage(){
-  /* Minta browser tidak membuang data DriveHub saat ruang penyimpanan sempit. */
   try{ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){}); }catch(e){}
 }
-function saveSession(){
-  var json=null;
-  if(S.accounts.length) json=JSON.stringify({
-    view:S.view,
+function sessionPayload(){
+  return JSON.stringify({
+    savedAt:Date.now(), view:S.view, removed:S.removed||{},
     accounts:S.accounts.map(function(a){ return {
-      email:a.email,name:a.name,picture:a.picture,token:a.token,
+      email:a.email,name:a.name,picture:a.picture,token:a.token||"",
       usage:a.usage,limit:a.limit,pooled:!!a.pooled,driveOnly:!!a.driveOnly,color:a.color,expiresAt:a.expiresAt||0
     };})
   });
+}
+function saveSession(){
+  /* Jangan pernah menghapus sesi tersimpan hanya karena state sesaat
+     kosong (mis. sebelum pemulihan IndexedDB selesai). Penghapusan
+     hanya lewat disconnect(), yang mencatat tombstone di S.removed. */
+  if(!S.accounts.length&&!Object.keys(S.removed||{}).length)return;
+  var json=sessionPayload();
   try{
-    if(json)localStorage.setItem(SESSION_KEY,json);
-    else localStorage.removeItem(SESSION_KEY);
+    localStorage.setItem(SESSION_KEY,json);
+    localStorage.setItem(SESSION_BACKUP_KEY,json);
     try{ sessionStorage.removeItem(SESSION_KEY); }catch(e2){}
-  }catch(e){ /* localStorage tidak tersedia: cadangan IndexedDB tetap ditulis */ }
+  }catch(e){}
   idbSaveSession(json);
 }
-function applySessionData(data){
-  if(!data||!Array.isArray(data.accounts)) return false;
-  S.accounts=data.accounts.filter(function(a){ return a&&a.email&&a.token; }).map(function(a){
-    return migrateSavedQuota({email:a.email,name:a.name||a.email,picture:a.picture||"",token:a.token,
-            usage:a.usage==null?null:+a.usage,limit:a.limit?+a.limit:null,
-            pooled:!!a.pooled,driveOnly:!!a.driveOnly,color:a.color||COLORS[0],
-            expiresAt:a.expiresAt||0,
-            expired:!!(a.expiresAt&&Date.now()>=a.expiresAt)});
+function normalizeAccount(a){
+  if(!a||!a.email)return null;
+  return migrateSavedQuota({email:a.email,name:a.name||a.email,picture:a.picture||"",token:a.token||"",
+          usage:a.usage==null?null:+a.usage,limit:a.limit?+a.limit:null,
+          pooled:!!a.pooled,driveOnly:!!a.driveOnly,color:a.color||COLORS[0],
+          expiresAt:a.expiresAt||0,
+          expired:!a.token||!!(a.expiresAt&&Date.now()>=a.expiresAt)});
+}
+function mergeSessionData(list){
+  /* Gabungkan semua sumber (localStorage utama, cadangan, IndexedDB,
+     sessionStorage lama): akun tidak hilang hanya karena satu sumber
+     kosong/lebih lama. Untuk email sama, token dengan kedaluwarsa
+     paling jauh yang menang. Tombstone disconnect yang lebih baru
+     dari savedAt sumber tetap dihormati. */
+  var byEmail={}, removed={}, view=null, newest=0;
+  (list||[]).forEach(function(data){
+    if(!data)return;
+    var savedAt=data.savedAt||0;
+    Object.keys(data.removed||{}).forEach(function(email){
+      if(!removed[email]||data.removed[email]>removed[email])removed[email]=data.removed[email];
+    });
+    (data.accounts||[]).forEach(function(raw){
+      var a=normalizeAccount(raw); if(!a)return;
+      var old=byEmail[a.email];
+      if(!old||(a.expiresAt||0)>=(old.expiresAt||0))byEmail[a.email]=a;
+    });
+    if(savedAt>=newest){ newest=savedAt; if(data.view)view=data.view; }
   });
-  if(!S.accounts.length) return false;
-  S.view=(data.view==="all"&&S.accounts.length>1)||acct(data.view)?data.view:S.accounts[0].email;
+  S.removed=removed;
+  S.accounts=Object.keys(byEmail).map(function(k){return byEmail[k];});
+  /* Tombstone hanya membuang akun bila tidak ada sumber yang lebih baru
+     yang masih memuatnya sesudah disconnect. */
+  S.accounts=S.accounts.filter(function(a){
+    if(!removed[a.email])return true;
+    return (list||[]).some(function(data){
+      return data&&(data.savedAt||0)>removed[a.email]&&(data.accounts||[]).some(function(x){return x&&x.email===a.email;});
+    });
+  });
+  if(!S.accounts.length)return false;
+  S.view=((view==="all"&&S.accounts.length>1)||acct(view))?view:S.accounts[0].email;
   return true;
 }
+function parseSession(raw){ try{ return raw?JSON.parse(raw):null; }catch(e){ return null; } }
+function readLocalSessions(){
+  var out=[];
+  [SESSION_KEY,SESSION_BACKUP_KEY].forEach(function(k){
+    try{ var d=parseSession(localStorage.getItem(k)); if(d)out.push(d); }catch(e){}
+  });
+  try{ var old=parseSession(sessionStorage.getItem(SESSION_KEY)); if(old)out.push(old); }catch(e){}
+  return out;
+}
 function restoreSession(){
-  var raw=null;
-  try{ raw=localStorage.getItem(SESSION_KEY); }catch(e){}
-  if(!raw){ /* migrasi sesi lama yang hanya hidup per-tab */
-    try{ raw=sessionStorage.getItem(SESSION_KEY); }catch(e){}
-  }
-  if(!raw) return false;
-  try{ return applySessionData(JSON.parse(raw)); }catch(e){ return false; }
+  return mergeSessionData(readLocalSessions());
 }
 function restoreSessionIDB(cb){
   sessionDB(function(db){
@@ -425,9 +475,10 @@ function restoreSessionIDB(cb){
       var req=db.transaction("kv","readonly").objectStore("kv").get("session");
       req.onsuccess=function(){
         db.close();
-        if(S.accounts.length){ cb(false); return; } /* sudah login manual duluan */
-        try{ cb(!!req.result&&applySessionData(JSON.parse(req.result))); }
-        catch(e){ cb(false); }
+        var data=parseSession(req.result);
+        var before=S.accounts.map(function(a){return a.email;}).join(",");
+        var ok=mergeSessionData(readLocalSessions().concat(data?[data]:[]));
+        cb(ok&&S.accounts.map(function(a){return a.email;}).join(",")!==before||ok);
       };
       req.onerror=function(){ db.close(); cb(false); };
     }catch(e){ db.close(); cb(false); }
@@ -556,7 +607,7 @@ function connectAccount(hintEmail,opts){
       api(a,ABOUT_PATH,{noRecover:true}).then(function(d){
         a.email=d.user.emailAddress; a.name=d.user.displayName||a.email; a.picture=d.user.photoLink||"";
         applyStorageQuota(a,d.storageQuota);
-        var old=acct(a.email);
+        if(S.removed)delete S.removed[a.email]; var old=acct(a.email);
         if(old){ old.token=a.token; old.expired=false; old.expiresAt=a.expiresAt; old.name=a.name; old.picture=a.picture; old.usage=a.usage; old.limit=a.limit; old.pooled=a.pooled; old.driveOnly=a.driveOnly; }
         else S.accounts.push(a);
         if(!silent){ S.view=a.email; S.folderStack=[]; S.query=""; $("q").value=""; }
@@ -935,10 +986,10 @@ function showDetail(f){
 }
 function closeDrawer(){ $("drawer").classList.remove("open"); }
 function disconnect(email){
+  S.removed=S.removed||{}; S.removed[email]=Date.now();
   S.accounts=S.accounts.filter(function(a){return a.email!==email;});
-  if(S.view===email){ S.view=S.accounts.length?S.accounts[0].email:"all"; S.folderStack=[]; }
+  if(S.view===email)S.view=S.accounts.length?S.accounts[0].email:"all";
   S.selected=null; closeDrawer(); saveSession(); renderAll(); loadFiles();
-  toast("Akun "+email+" diputuskan dan dihapus dari perangkat ini.");
 }
 function downloadBlob(a,f){
   var ex=EXPORTS[f.mimeType];
@@ -1258,11 +1309,12 @@ function startWithSession(){
 document.addEventListener("visibilitychange",function(){ if(!document.hidden)checkSessionFreshness(); });
 window.addEventListener("focus",checkSessionFreshness);
 window.addEventListener("online",checkSessionFreshness);
-if(restoreSession())startWithSession();
-else{
-  renderAll();
-  restoreSessionIDB(function(ok){ if(ok)startWithSession(); });
-}
+restoreSession();
+renderAll();
+restoreSessionIDB(function(ok){
+  sessionLoaded=true;
+  if(S.accounts.length)startWithSession();
+});
 </script>
 <script>if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}</script></body>
 </html>
