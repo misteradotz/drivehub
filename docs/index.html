@@ -163,6 +163,16 @@ main{min-width:0}
 #upbar{position:fixed;right:16px;bottom:calc(16px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:90;
   background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:13px 16px;width:min(320px,90vw);display:none}
 #upbar .qbar{margin:8px 0 0}
+.player-modal{max-width:860px}
+.player-head{display:flex;align-items:flex-start;gap:12px;justify-content:space-between}
+.player-head h2{overflow-wrap:anywhere}
+.player-head p{margin:2px 0 14px}
+#playerStage video{width:100%;max-height:62vh;background:#000;border-radius:14px;display:block}
+#playerStage audio{width:100%;margin:18px 0 6px;display:block}
+#playerStatus{font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:12px;min-height:20px}
+#playerStatus .qbar{margin-top:8px}
+.player-controls{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+.player-controls .btn{flex:1 1 auto;justify-content:center}
 
 @media (max-width:900px){
   .searchwrap{flex:1 1 100%;order:3;min-width:0}
@@ -220,7 +230,7 @@ main{min-width:0}
       <h2>Status koneksi</h2>
       <p class="setupnote" style="margin:6px 0 0"><span class="statusdot ok"></span><span>Siap — klik <b>Tambah akun</b> untuk login.</span></p>
       <p class="setupnote">Login memakai jendela resmi Google. Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi tutup tab atau browser pun tetap terhubung saat dibuka lagi. Token Google berlaku sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang.</p>
-      <p class="qtext" style="margin:8px 0 0">DriveHub versi 9</p>
+      <p class="qtext" style="margin:8px 0 0">DriveHub versi 11</p>
     </section>
   </aside>
 
@@ -228,7 +238,7 @@ main{min-width:0}
     <div class="toolbar">
       <nav class="crumbs" id="crumbs" aria-label="Lokasi folder"></nav>
       <button class="btn" id="newFolderBtn">Folder baru</button>
-      <button class="btn primary" id="uploadBtn">⬆ Unggah file</button>
+      <button class="btn primary" id="uploadBtn" title="Pilih file dari folder Unduhan/Downloads untuk diunggah ke Drive">⬆ Unggah dari Unduhan</button>
       <input type="file" id="fileInput" multiple hidden>
     </div>
     <div class="chips" id="chips"></div>
@@ -244,13 +254,33 @@ main{min-width:0}
   <div class="modal">
     <h2 id="setupTitle">Pengaturan DriveHub</h2>
     <p>DriveHub sudah siap dipakai — tidak ada yang perlu diisi. Klik <b>Tambah akun</b>, lalu login lewat jendela resmi Google dan izinkan akses Drive. Ulangi untuk akun Google berikutnya.</p>
+    <p>File <b>video dan musik</b> (mis. MP4, WebM, MP3, M4A, WAV, OGG) bisa langsung diputar di DriveHub — klik file-nya, atau pilih <b>Putar di DriveHub</b> di menu ⋯. Video/musik mengalir langsung dari Drive akun pemiliknya, jadi tidak perlu diunduh dulu; tombol Berikutnya/Sebelumnya berpindah ke video/musik lain di daftar yang sedang tampil. Format yang tidak bisa diputar browser (mis. sebagian MKV/AVI) tetap bisa dibuka lewat <b>Buka di Google Drive</b> atau diunduh.</p>
+    <p>File hasil unduhan (mis. MP4 di folder <b>Unduhan/Downloads</b>) bisa diunggah ke Drive dari sini: klik <b>⬆ Unggah dari Unduhan</b>, pilih file-nya di folder Unduhan, lalu file terunggah ke folder yang sedang dibuka (atau pilih akun tujuan bila sedang melihat Semua akun). Browser tidak boleh mengambil isi folder Unduhan otomatis tanpa kamu pilih, jadi file-nya tetap perlu diklik sekali. File besar diunggah bertahap dengan progress bar, dan file unduhan asli tetap ada di Chromebook.</p>
     <p>File dokumen, spreadsheet, presentasi, dan PDF punya dua pilihan buka di panel detail file (klik file-nya) dan di menu ⋯: <b>Buka di Wordly/Sheetly/Slidely/Pdfly</b> sesuai jenis file, atau <b>Buka di Google Drive</b>.</p>
     <p>Kapasitas akun <b>belajar.id</b> ditampilkan <b>100 GB per akun</b>. Google melaporkan kuota bersama seluruh domain belajar.id (ribuan TB) lewat API-nya; angka domain itu bukan kapasitas akunmu, jadi DriveHub tidak menampilkannya sebagai kapasitas akun dan menghitung pemakaian dari file Drive akunmu sendiri.</p>
     <p>Karena aplikasi masih berstatus <b>Testing</b> di Google, akun yang boleh login adalah akun yang sudah ditambahkan sebagai <b>test user</b>. Kalau login ditolak Google, akun tersebut perlu ditambahkan dulu sebagai test user.</p>
-    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang (termasuk saat halaman dibuka lagi dan saat token ditolak Google), jadi biasanya kamu tidak perlu login ulang. Kalau Google tetap menolak pembaruan otomatis — misalnya akun Google sudah keluar dari Chrome — akunmu tetap tersimpan dan cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai. <span style="white-space:nowrap">(DriveHub versi 10)</span></p>
+    <p>Kata sandi tidak pernah lewat DriveHub. Akun yang terhubung tersimpan di browser perangkat ini, jadi refresh, tutup tab, atau tutup browser tidak memutus sambungan. Token Google sendiri kedaluwarsa sekitar 1 jam; DriveHub memperbaruinya otomatis di latar belakang (termasuk saat halaman dibuka lagi dan saat token ditolak Google), jadi biasanya kamu tidak perlu login ulang. Kalau Google tetap menolak pembaruan otomatis — misalnya akun Google sudah keluar dari Chrome — akunmu tetap tersimpan dan cukup klik akunnya untuk masuk lagi tanpa memilih akun dari awal. Di komputer bersama, gunakan tombol <b>Putuskan akun</b> setelah selesai. <span style="white-space:nowrap">(DriveHub versi 11)</span></p>
     <div class="mrow">
       <button class="btn" data-close="setupScrim">Tutup</button>
       <button class="btn primary" id="setupAdd">+ Hubungkan akun Google</button>
+    </div>
+  </div>
+</div>
+
+<!-- player modal -->
+<div class="scrim" id="playerScrim" role="dialog" aria-modal="true" aria-labelledby="playerTitle">
+  <div class="modal player-modal">
+    <div class="player-head">
+      <div style="min-width:0"><h2 id="playerTitle">Memutar…</h2><p id="playerMeta"></p></div>
+      <button class="iconbtn" id="playerX" aria-label="Tutup pemutar">✕</button>
+    </div>
+    <div id="playerStage"></div>
+    <div id="playerStatus" role="status"></div>
+    <div class="player-controls">
+      <button class="btn" id="playerPrev">⏮ Sebelumnya</button>
+      <button class="btn" id="playerNext">Berikutnya ⏭</button>
+      <button class="btn" id="playerDown">⬇ Unduh</button>
+      <button class="btn" id="playerDrive">Buka di Google Drive</button>
     </div>
   </div>
 </div>
@@ -486,6 +516,27 @@ function restoreSessionIDB(cb){
 }
 
 /* ================= file kinds ================= */
+var VIDEO_EXT={mp4:"video/mp4",m4v:"video/mp4",webm:"video/webm",mov:"video/quicktime",
+  mkv:"video/x-matroska",avi:"video/x-msvideo",wmv:"video/x-ms-wmv",mpg:"video/mpeg",
+  mpeg:"video/mpeg",ogv:"video/ogg","3gp":"video/3gpp"};
+var AUDIO_EXT={mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",wav:"audio/wav",
+  ogg:"audio/ogg",oga:"audio/ogg",opus:"audio/ogg",flac:"audio/flac",wma:"audio/x-ms-wma",amr:"audio/amr"};
+function fileExt(name){
+  var m=String(name||"").toLowerCase().match(/\.([a-z0-9]+)$/);
+  return m?m[1]:"";
+}
+/* Video/musik dikenali dari mimeType Drive, dan dari ekstensi bila
+   mimeType-nya generik (mis. application/octet-stream untuk MP4/MP3
+   hasil unggahan) — supaya tetap bisa diputar langsung di DriveHub. */
+function mediaOf(f){
+  if(!f||f.mimeType==="application/vnd.google-apps.folder")return null;
+  var m=(f.mimeType||"").toLowerCase(), ext=fileExt(f.name);
+  if(m.indexOf("video/")===0)return{kind:"video",mime:m,label:"Video"};
+  if(m.indexOf("audio/")===0)return{kind:"audio",mime:m,label:"Musik"};
+  if(VIDEO_EXT[ext])return{kind:"video",mime:VIDEO_EXT[ext],label:"Video"};
+  if(AUDIO_EXT[ext])return{kind:"audio",mime:AUDIO_EXT[ext],label:"Musik"};
+  return null;
+}
 function kindOf(f){
   var m=f.mimeType||"";
   if(m==="application/vnd.google-apps.folder")return{key:"folder",label:"Folder",glyph:"▸",bg:"var(--yellow-soft)",fg:"#b06000"};
@@ -494,15 +545,15 @@ function kindOf(f){
   if(m==="application/vnd.google-apps.presentation")return{key:"slide",label:"Presentasi Google",glyph:"S",bg:"var(--red-soft)",fg:"var(--red)"};
   if(m==="application/pdf")return{key:"pdf",label:"PDF",glyph:"P",bg:"var(--red-soft)",fg:"var(--red)"};
   if(m.indexOf("image/")===0)return{key:"image",label:"Gambar",glyph:"◍",bg:"#f3e8fd",fg:"var(--purple)"};
-  if(m.indexOf("video/")===0)return{key:"video",label:"Video",glyph:"▶",bg:"#f3e8fd",fg:"var(--purple)"};
-  if(m.indexOf("audio/")===0)return{key:"audio",label:"Audio",glyph:"♪",bg:"#f3e8fd",fg:"var(--purple)"};
+  var med=mediaOf(f);
+  if(med)return{key:med.kind,label:med.label,glyph:med.kind==="video"?"▶":"♪",bg:"#f3e8fd",fg:"var(--purple)"};
   if(/word|document/.test(m))return{key:"doc",label:"Dokumen Word",glyph:"W",bg:"var(--blue-soft)",fg:"var(--blue)"};
   if(/sheet|excel|csv/.test(m))return{key:"sheet",label:"Spreadsheet",glyph:"X",bg:"var(--green-soft)",fg:"var(--green)"};
   if(/presentation|powerpoint/.test(m))return{key:"slide",label:"Presentasi",glyph:"S",bg:"var(--red-soft)",fg:"var(--red)"};
   if(/zip|rar|7z|tar|gzip/.test(m))return{key:"zip",label:"Arsip",glyph:"▦",bg:"var(--surface2)",fg:"var(--muted)"};
   return{key:"other",label:"File",glyph:"▤",bg:"var(--surface2)",fg:"var(--muted)"};
 }
-var FILTERS=[["all","Semua"],["folder","Folder"],["doc","Dokumen"],["sheet","Spreadsheet"],["slide","Presentasi"],["pdf","PDF"],["image","Gambar"],["other","Lainnya"]];
+var FILTERS=[["all","Semua"],["folder","Folder"],["doc","Dokumen"],["sheet","Spreadsheet"],["slide","Presentasi"],["pdf","PDF"],["image","Gambar"],["video","Video"],["audio","Musik"],["other","Lainnya"]];
 var EXPORTS={
   "application/vnd.google-apps.document":["application/vnd.openxmlformats-officedocument.wordprocessingml.document",".docx"],
   "application/vnd.google-apps.spreadsheet":["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",".xlsx"],
@@ -831,8 +882,12 @@ function renderCrumbs(){
       S.folderStack=S.folderStack.slice(0,i+1); S.selected=null; closeDrawer(); renderAll(); loadFiles(); };
   });
   var canWrite=!!activeAcct()&&!S.query;
-  $("uploadBtn").disabled=!canWrite; $("newFolderBtn").disabled=!canWrite;
-  $("uploadBtn").title=canWrite?"":"Pilih satu akun dulu untuk mengunggah";
+  var canUpload=S.accounts.some(function(a){return !a.expired;});
+  $("uploadBtn").disabled=!canUpload; $("newFolderBtn").disabled=!canWrite;
+  $("uploadBtn").title=canUpload
+    ?(activeAcct()&&!S.query?"Pilih file dari folder Unduhan/Downloads untuk diunggah ke folder ini"
+                             :"Pilih file dari folder Unduhan/Downloads, lalu pilih akun tujuan")
+    :"Hubungkan akun dulu untuk mengunggah";
 }
 function renderChips(){
   $("chips").innerHTML=FILTERS.map(function(f){
@@ -849,7 +904,7 @@ function visibleFiles(){
   var list=S.files.filter(function(f){
     if(S.filter==="all")return true;
     var k=kindOf(f).key;
-    if(S.filter==="other")return ["folder","doc","sheet","slide","pdf","image"].indexOf(k)<0;
+    if(S.filter==="other")return ["folder","doc","sheet","slide","pdf","image","video","audio"].indexOf(k)<0;
     return k===S.filter;
   });
   list.sort(function(x,y){
@@ -892,8 +947,8 @@ function renderContent(){
     box.innerHTML='<div class="empty"><h2>'+(S.query?"Tidak ada hasil":"Folder ini kosong")+'</h2><p>'+
       (S.query?"Tidak ada file bernama mengandung “"+esc(S.query)+"”. Coba kata lain, atau ubah lingkup ke Semua akun."
               :"Unggah file pertamamu ke folder ini, atau buat folder baru untuk merapikannya.")+'</p>'+
-      (S.query?"":'<button class="btn primary" id="emptyUp">⬆ Unggah file</button>')+'</div>';
-    var eu=$("emptyUp"); if(eu)eu.onclick=function(){$("fileInput").click();};
+      (S.query?"":'<button class="btn primary" id="emptyUp">⬆ Unggah dari Unduhan</button>')+'</div>';
+    var eu=$("emptyUp"); if(eu)eu.onclick=pickUploadFiles;
     return;
   }
   if(S.layout==="grid"){
@@ -945,10 +1000,12 @@ function openFile(f){
     S.folderStack=S.query?[{id:f.id,name:f.name}]:S.folderStack.concat([{id:f.id,name:f.name}]);
     S.query=""; $("q").value=""; S.selected=null; closeDrawer(); renderAll(); loadFiles(); return;
   }
-  S.selected=f; renderContent(); showDetail(f);
+  S.selected=f; renderContent();
+  if(mediaOf(f)){ closeDrawer(); openPlayer(f); return; }
+  showDetail(f);
 }
 function showDetail(f){
-  var a=acct(f.acctEmail), k=kindOf(f), app=appForFile(f);
+  var a=acct(f.acctEmail), k=kindOf(f), app=appForFile(f), med=mediaOf(f);
   $("drawer").innerHTML=
     '<div style="display:flex;justify-content:space-between;align-items:center">'+iconHTML(f)+
     '<button class="iconbtn" id="drawerX" aria-label="Tutup detail">✕</button></div>'+
@@ -961,8 +1018,9 @@ function showDetail(f){
     '<dt>Pemilik</dt><dd>'+esc(f.owners&&f.owners[0]?f.owners[0].displayName||f.owners[0].emailAddress:"—")+'</dd>'+
     '<dt>Dibagikan</dt><dd>'+(f.shared?"Ya":"Tidak")+'</dd></dl>'+
     '<div class="acts">'+
+    (med?'<button class="btn primary" id="dPlay">▶ Putar '+med.label.toLowerCase()+' di DriveHub</button>':"")+
     (app?'<button class="btn primary" id="dOpenApp">Buka di '+app.name+'</button>':"")+
-    '<button class="btn'+(app?"":" primary")+'" id="dOpen">Buka di Google Drive</button>'+
+    '<button class="btn'+((app||med)?"":" primary")+'" id="dOpen">Buka di Google Drive</button>'+
     '<button class="btn" id="dDown">⬇ Unduh'+(EXPORTS[f.mimeType]?" ("+EXPORTS[f.mimeType][1].slice(1).toUpperCase()+")":"")+'</button>'+
     (S.accounts.length>1?'<button class="btn" id="dCopy">Salin ke akun lain…</button>':"")+
     '<button class="btn" id="dRename">Ganti nama</button>'+
@@ -972,6 +1030,7 @@ function showDetail(f){
     '</div>';
   $("drawer").classList.add("open");
   $("drawerX").onclick=function(){ S.selected=null; closeDrawer(); renderContent(); };
+  var dPlay=$("dPlay"); if(dPlay)dPlay.onclick=function(){ closeDrawer(); openPlayer(f); };
   var dApp=$("dOpenApp"); if(dApp)dApp.onclick=function(){ openInOfficeApp(f,dApp); };
   $("dOpen").onclick=function(){ if(f.webViewLink)window.open(f.webViewLink,"_blank","noopener"); };
   $("dDown").onclick=function(){ downloadFile(f); };
@@ -1008,6 +1067,131 @@ function downloadFile(f){
     setTimeout(function(){URL.revokeObjectURL(url);},4000);
   }).catch(function(e){ toast(e.message); });
 }
+
+/* ================= pemutar video & musik =================
+   Klik file video/musik langsung memutar di DriveHub, tanpa unduh dulu.
+   Jalur utama streaming: alamat same-origin "drive-media?acct=…&file=…"
+   dicegat service worker (sw.js), yang menambahkan token akun pemilik
+   file dan meneruskan permintaan Range ke Google Drive — jadi video
+   besar mulai berputar cepat dan bisa digeser (seek) tanpa memuat
+   seluruh file ke memori Chromebook. Token tidak pernah ada di alamat.
+   Bila service worker belum mengendalikan halaman (mis. file HTML lokal),
+   file diunduh dulu sebagai blob dengan progress bar, lalu diputar. */
+var player={file:null,queue:[],index:-1,url:null,abort:null,el:null};
+function playerStatus(html){ $("playerStatus").innerHTML=html||""; }
+function stopPlayerMedia(){
+  if(player.abort){ try{player.abort.abort();}catch(e){} player.abort=null; }
+  if(player.el){ try{player.el.pause();player.el.removeAttribute("src");player.el.load();}catch(e){} player.el=null; }
+  if(player.url){ URL.revokeObjectURL(player.url); player.url=null; }
+  $("playerStage").innerHTML="";
+}
+function closePlayer(){ stopPlayerMedia(); player.file=null; closeModal("playerScrim"); }
+function openPlayer(f){
+  var q=visibleFiles().filter(function(x){ return !!mediaOf(x); });
+  var i=q.findIndex(function(x){ return x.id===f.id&&x.acctEmail===f.acctEmail; });
+  player.queue=i>=0?q:[f]; player.index=i>=0?i:0;
+  openModal("playerScrim");
+  showPlayer(player.queue[player.index]);
+}
+function showPlayer(f){
+  stopPlayerMedia();
+  player.file=f; S.selected=f;
+  var med=mediaOf(f), a=acct(f.acctEmail);
+  $("playerTitle").textContent=f.name;
+  $("playerMeta").textContent=med.label+" · "+fmtSize(f.size)+" · "+f.acctEmail;
+  $("playerPrev").disabled=player.index<=0;
+  $("playerNext").disabled=player.index>=player.queue.length-1;
+  $("playerPrev").title=player.index>0?player.queue[player.index-1].name:"";
+  $("playerNext").title=player.index<player.queue.length-1?player.queue[player.index+1].name:"";
+  $("playerDown").onclick=function(){ downloadFile(f); };
+  $("playerDrive").onclick=function(){ if(f.webViewLink)window.open(f.webViewLink,"_blank","noopener"); };
+  if(!a||a.expired){
+    playerStatus("Sesi akun "+esc(f.acctEmail)+" kedaluwarsa, jadi "+med.label.toLowerCase()+
+      " belum bisa diputar. <button class=\"btn primary\" id=\"playerReconnect\" style=\"margin-left:6px\">Masuk lagi</button>");
+    $("playerReconnect").onclick=function(){ closePlayer(); connectAccount(f.acctEmail); };
+    return;
+  }
+  var el=document.createElement(med.kind);
+  el.controls=true; el.autoplay=true; el.preload="metadata";
+  if(med.kind==="video"){ el.playsInline=true; }
+  el.setAttribute("aria-label","Pemutar "+med.label.toLowerCase()+" "+f.name);
+  player.el=el; $("playerStage").appendChild(el);
+  playerStatus("Memuat "+med.label.toLowerCase()+" dari Drive…");
+  el.addEventListener("canplay",function(){ playerStatus(""); });
+  el.addEventListener("playing",function(){ playerStatus(""); });
+  el.addEventListener("ended",function(){
+    if(player.index<player.queue.length-1){ player.index++; showPlayer(player.queue[player.index]); }
+  });
+  var triedBlob=false;
+  el.addEventListener("error",function(){
+    if(player.file!==f||!el.getAttribute("src"))return;
+    if(!triedBlob&&el.getAttribute("src").indexOf("drive-media")>=0){
+      triedBlob=true; loadPlayerBlob(f,med,el); return;
+    }
+    playerStatus("Browser tidak bisa memutar format ini langsung (mis. sebagian MKV/AVI/WMA). "+
+      "Coba <b>Buka di Google Drive</b> untuk pratinjau Google, atau <b>Unduh</b> file-nya.");
+  });
+  /* Token hampir kedaluwarsa: perbarui dulu supaya streaming tidak putus
+     di tengah; kegagalan tidak fatal, token lama tetap dicoba. */
+  var ready=(a.expiresAt&&a.expiresAt-Date.now()<300000)
+    ?silentRefresh(a.email).catch(function(){return false;})
+    :Promise.resolve(true);
+  ready.then(function(){
+    if(player.file!==f)return;
+    if(navigator.serviceWorker&&navigator.serviceWorker.controller){
+      /* Pastikan sesi terbaru (token) sudah tertulis ke IndexedDB,
+         karena service worker membaca token dari sana. */
+      return idbSaveSession(sessionPayload()).then(function(){
+        if(player.file!==f)return;
+        el.src="drive-media?acct="+encodeURIComponent(f.acctEmail)+"&file="+encodeURIComponent(f.id);
+        var pr=el.play(); if(pr&&pr.catch)pr.catch(function(){});
+      });
+    }
+    triedBlob=true; loadPlayerBlob(f,med,el);
+  });
+}
+function loadPlayerBlob(f,med,el){
+  var a=acct(f.acctEmail); if(!a)return;
+  playerStatus("Mengunduh "+med.label.toLowerCase()+" untuk diputar…"+
+    '<div class="qbar"><i id="playerFill" style="width:0%"></i></div>');
+  var ctrl=(window.AbortController)?new AbortController():null;
+  player.abort=ctrl;
+  api(a,"/drive/v3/files/"+f.id+"?alt=media&supportsAllDrives=true",
+      {raw:true,signal:ctrl?ctrl.signal:undefined}).then(function(r){
+    if(!r.body||!r.body.getReader)return r.blob();
+    var reader=r.body.getReader(), chunks=[], got=0, total=+f.size||0;
+    function pump(){
+      return reader.read().then(function(res){
+        if(res.done)return new Blob(chunks,{type:med.mime});
+        chunks.push(res.value); got+=res.value.length;
+        var fill=$("playerFill");
+        if(fill&&total)fill.style.width=Math.min(100,Math.round(got/total*100))+"%";
+        return pump();
+      });
+    }
+    return pump();
+  }).then(function(blob){
+    if(player.file!==f)return;
+    player.abort=null;
+    if(player.url)URL.revokeObjectURL(player.url);
+    player.url=URL.createObjectURL(blob.type?blob:new Blob([blob],{type:med.mime}));
+    el.src=player.url;
+    var pr=el.play(); if(pr&&pr.catch)pr.catch(function(){});
+  }).catch(function(e){
+    if(player.file!==f||(e&&e.name==="AbortError"))return;
+    playerStatus("Gagal memuat "+med.label.toLowerCase()+": "+esc(e.message||e)+
+      " Coba <b>Buka di Google Drive</b> atau <b>Unduh</b>.");
+  });
+}
+$("playerX").onclick=closePlayer;
+$("playerScrim").addEventListener("click",function(e){ if(e.target===this)closePlayer(); });
+$("playerPrev").onclick=function(){
+  if(player.index>0){ player.index--; showPlayer(player.queue[player.index]); }
+};
+$("playerNext").onclick=function(){
+  if(player.index<player.queue.length-1){ player.index++; showPlayer(player.queue[player.index]); }
+};
+
 /* ================= buka di Wordly/Sheetly/Slidely/Pdfly =================
    Serah-terima file ke aplikasi pendamping, dua jalur sekaligus:
    1) IndexedDB "drivehub-handoff" / store "files", kunci = id serah-terima.
@@ -1112,7 +1296,81 @@ function openInOfficeApp(f,btn){
     toast(e.message);
   });
 }
+function uploadChunkRange(offset,total,chunkSize){
+  var end=Math.min(total,offset+(chunkSize||8*1024*1024));
+  return {start:offset,end:end,header:"bytes "+offset+"-"+(end-1)+"/"+total};
+}
+function uploadAuthError(a){
+  a.expired=true; saveSession(); renderAccounts(); silentRefresh(a.email);
+  return new Error("Sesi "+a.email+" kedaluwarsa dan sedang disambung ulang otomatis. Coba unggah lagi sebentar lagi.");
+}
+/* File besar (mis. MP4 hasil unduhan) diunggah bertahap (resumable):
+   unggahan multipart biasa hanya untuk file kecil, file besar akan
+   ditolak Google. Potongan 8 MB dengan progress bar; bila koneksi
+   putus di tengah, posisi terakhir ditanyakan ke Google lalu dilanjut. */
+function uploadResumable(a,file,folderId,onProgress){
+  var meta={name:file.name}; if(folderId&&folderId!=="root")meta.parents=[folderId];
+  return fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size",{
+    method:"POST",
+    headers:{Authorization:"Bearer "+a.token,"Content-Type":"application/json",
+      "X-Upload-Content-Type":file.type||"application/octet-stream",
+      "X-Upload-Content-Length":String(file.size)},
+    body:JSON.stringify(meta)
+  }).then(function(r){
+    if(r.status===401)throw uploadAuthError(a);
+    if(!r.ok)throw new Error("Unggahan ditolak Google ("+r.status+").");
+    var loc=r.headers.get("Location");
+    if(!loc)throw new Error("Google tidak memberi alamat unggahan bertahap.");
+    return putUploadChunks(a,file,loc,0,onProgress,0);
+  });
+}
+function putUploadChunks(a,file,loc,offset,onProgress,retries){
+  return new Promise(function(resolve,reject){
+    var range=uploadChunkRange(offset,file.size);
+    var xhr=new XMLHttpRequest();
+    xhr.open("PUT",loc);
+    xhr.setRequestHeader("Content-Range",range.header);
+    if(file.type)xhr.setRequestHeader("Content-Type",file.type);
+    xhr.upload.onprogress=function(e){
+      if(e.lengthComputable&&onProgress)onProgress((range.start+e.loaded)/file.size);
+    };
+    xhr.onload=function(){
+      if(xhr.status===401){ reject(uploadAuthError(a)); return; }
+      if(xhr.status>=200&&xhr.status<300){
+        if(onProgress)onProgress(1);
+        try{ resolve(JSON.parse(xhr.responseText||"{}")); }catch(e){ resolve({}); }
+        return;
+      }
+      if(xhr.status===308){
+        var m=/bytes=0-(\d+)/.exec(xhr.getResponseHeader("Range")||"");
+        var next=m?+m[1]+1:range.end;
+        if(onProgress)onProgress(next/file.size);
+        resolve(putUploadChunks(a,file,loc,next,onProgress,0));
+        return;
+      }
+      reject(new Error("Unggahan ditolak Google ("+xhr.status+")."));
+    };
+    xhr.onerror=function(){
+      if(retries>=2){ reject(new Error("Unggahan gagal — periksa koneksi internet, lalu coba lagi.")); return; }
+      /* Tanya posisi terakhir yang diterima Google, lalu lanjut dari sana. */
+      var q=new XMLHttpRequest();
+      q.open("PUT",loc);
+      q.setRequestHeader("Content-Range","bytes */"+file.size);
+      q.onload=function(){
+        if(q.status>=200&&q.status<300){
+          try{ resolve(JSON.parse(q.responseText||"{}")); }catch(e){ resolve({}); } return;
+        }
+        var m=/bytes=0-(\d+)/.exec(q.getResponseHeader("Range")||"");
+        resolve(putUploadChunks(a,file,loc,m?+m[1]+1:0,onProgress,retries+1));
+      };
+      q.onerror=function(){ reject(new Error("Unggahan gagal — periksa koneksi internet, lalu coba lagi.")); };
+      q.send();
+    };
+    xhr.send(file.slice(range.start,range.end));
+  });
+}
 function uploadTo(a,file,folderId,onProgress){
+  if(file.size>4*1024*1024)return uploadResumable(a,file,folderId,onProgress);
   return new Promise(function(resolve,reject){
     var meta={name:file.name}; if(folderId&&folderId!=="root")meta.parents=[folderId];
     var form=new FormData();
@@ -1132,20 +1390,62 @@ function uploadTo(a,file,folderId,onProgress){
     xhr.send(form);
   });
 }
+/* Unggah file hasil unduhan: pemilih file dibuka langsung di folder
+   Unduhan/Downloads (startIn:"downloads") bila browser mendukungnya,
+   supaya MP4/file unduhan tinggal diklik. Browser tidak boleh membaca
+   folder Unduhan otomatis, jadi file tetap dipilih sekali oleh pengguna.
+   Browser lama memakai pemilih file biasa. */
+function pickUploadFiles(){
+  if(window.showOpenFilePicker){
+    window.showOpenFilePicker({multiple:true,startIn:"downloads"})
+      .then(function(handles){
+        return Promise.all(handles.map(function(h){ return h.getFile(); }));
+      })
+      .then(function(files){ handleUploads(files); })
+      .catch(function(e){
+        if(e&&e.name==="AbortError")return; /* pengguna membatalkan */
+        $("fileInput").click();
+      });
+    return;
+  }
+  $("fileInput").click();
+}
 function handleUploads(fileList){
-  var a=activeAcct(); if(!a){toast("Pilih satu akun dulu untuk mengunggah.");return;}
-  var files=Array.prototype.slice.call(fileList); if(!files.length)return;
+  var files=Array.prototype.slice.call(fileList||[]); if(!files.length)return;
+  var a=activeAcct();
+  if(a&&!a.expired&&!S.query){ doUploads(a,files,currentFolderId()); return; }
+  var live=S.accounts.filter(function(x){ return !x.expired; });
+  if(!live.length){ toast("Hubungkan akun dulu untuk mengunggah."); return; }
+  if(live.length===1){ doUploads(live[0],files,"root"); return; }
+  openGeneric('<h2>Unggah ke akun mana?</h2><p>'+files.length+' file dari Unduhan akan diunggah ke folder utama akun yang dipilih. File unduhan asli tetap ada di Chromebook.</p>'+
+    live.map(function(x){return '<button class="pickacct" data-uptarget="'+esc(x.email)+'">'+avatarHTML(x,34)+
+      '<span><b>'+esc(x.name||x.email)+'</b><br><span style="color:var(--muted);font-size:12.5px">'+esc(x.email)+'</span></span></button>';}).join("")+
+    '<div class="mrow"><button class="btn" data-close="genScrim">Batal</button></div>');
+  Array.prototype.forEach.call($("genModal").querySelectorAll("[data-uptarget]"),function(b){
+    b.onclick=function(){
+      var target=acct(b.getAttribute("data-uptarget")); closeModal("genScrim");
+      doUploads(target,files,"root");
+    };
+  });
+  wireClose($("genModal"));
+}
+function doUploads(a,files,folderId){
   var bar=$("upbar"); bar.style.display="block";
   var chain=Promise.resolve(), done=0;
   files.forEach(function(file){
     chain=chain.then(function(){
-      $("upName").textContent="Mengunggah "+file.name+" ("+(done+1)+"/"+files.length+")";
-      return uploadTo(a,file,currentFolderId(),function(p){ $("upFill").style.width=Math.round(p*100)+"%"; })
-        .then(function(){ done++; });
+      $("upFill").style.width="0%";
+      $("upName").textContent="Mengunggah "+file.name+" ("+(done+1)+"/"+files.length+") · "+fmtSize(file.size);
+      return uploadTo(a,file,folderId,function(p){
+        $("upFill").style.width=Math.round(p*100)+"%";
+        $("upName").textContent="Mengunggah "+file.name+" ("+(done+1)+"/"+files.length+") · "+
+          Math.round(p*100)+"% dari "+fmtSize(file.size);
+      }).then(function(){ done++; });
     });
   });
   chain.then(function(){
-    bar.style.display="none"; toast(done+" file terunggah ke "+a.email+".");
+    bar.style.display="none";
+    toast(done+" file terunggah ke "+a.email+". File unduhan asli tetap ada di Chromebook.");
     refreshQuota(a).then(renderAccounts); loadFiles();
   }).catch(function(e){ bar.style.display="none"; toast(e.message); loadFiles(); });
 }
@@ -1219,10 +1519,11 @@ var menuEl=null;
 function showMenu(f,x,y){
   hideMenu();
   menuEl=document.createElement("div"); menuEl.className="menu";
-  var isFolder=kindOf(f).key==="folder", app=appForFile(f);
+  var isFolder=kindOf(f).key==="folder", app=appForFile(f), med=mediaOf(f);
   menuEl.innerHTML=
     (isFolder?'<button data-act="open">Buka folder</button>'
-             :(app?'<button data-act="openapp">Buka di '+app.name+'</button>':"")+
+             :(med?'<button data-act="play">▶ Putar '+med.label.toLowerCase()+' di DriveHub</button>':"")+
+              (app?'<button data-act="openapp">Buka di '+app.name+'</button>':"")+
               '<button data-act="open">Buka di Google Drive</button><button data-act="down">⬇ Unduh</button>')+
     (S.accounts.length>1&&!isFolder?'<button data-act="copy">Salin ke akun lain…</button>':"")+
     '<button data-act="rename">Ganti nama</button>'+
@@ -1234,6 +1535,7 @@ function showMenu(f,x,y){
   menuEl.style.top=Math.max(8,Math.min(y,innerHeight-h-8))+"px";
   Array.prototype.forEach.call(menuEl.querySelectorAll("[data-act]"),function(b){
     b.onclick=function(){ var act=b.getAttribute("data-act"); hideMenu();
+      if(act==="play")openPlayer(f);
       if(act==="openapp")openInOfficeApp(f);
       if(act==="open")isFolder?openFile(f):(f.webViewLink&&window.open(f.webViewLink,"_blank","noopener"));
       if(act==="down")downloadFile(f);
@@ -1246,7 +1548,7 @@ function showMenu(f,x,y){
 }
 function hideMenu(){ if(menuEl){menuEl.remove();menuEl=null;} }
 document.addEventListener("click",function(e){ if(menuEl&&!menuEl.contains(e.target))hideMenu(); });
-document.addEventListener("keydown",function(e){ if(e.key==="Escape"){hideMenu();closeDrawer();} });
+document.addEventListener("keydown",function(e){ if(e.key==="Escape"){hideMenu();closeDrawer();if($("playerScrim").classList.contains("open"))closePlayer();} });
 
 function openModal(id){ $(id).classList.add("open"); }
 function closeModal(id){ $(id).classList.remove("open"); }
@@ -1266,7 +1568,7 @@ $("addBtn").onclick=function(){ connectAccount(); };
 $("addBtn2").onclick=function(){ connectAccount(); };
 $("setupBtn").onclick=function(){ openModal("setupScrim"); };
 $("setupAdd").onclick=function(){ closeModal("setupScrim"); connectAccount(); };
-$("uploadBtn").onclick=function(){ $("fileInput").click(); };
+$("uploadBtn").onclick=pickUploadFiles;
 $("fileInput").onchange=function(){ handleUploads(this.files); this.value=""; };
 $("newFolderBtn").onclick=newFolder;
 $("layoutBtn").onclick=function(){
@@ -1283,7 +1585,6 @@ document.addEventListener("dragover",function(e){ e.preventDefault(); });
 document.addEventListener("drop",function(e){
   e.preventDefault();
   if(e.dataTransfer&&e.dataTransfer.files.length){
-    if(!activeAcct()){ toast("Pilih satu akun dulu, lalu jatuhkan file untuk mengunggah."); return; }
     handleUploads(e.dataTransfer.files);
   }
 });
